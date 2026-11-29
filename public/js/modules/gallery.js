@@ -93,12 +93,12 @@ export function getGalleryScanFolders() {
       if (trimmed && !folders.includes(trimmed)) folders.push(trimmed);
     }
   };
-  add(localStorage.getItem("mori_download_path") || "Download/Mori");
+  add(localStorage.getItem("mori_download_path") || "Download/Kruzen");
   add(localStorage.getItem("mori_video_path"));
-  add(localStorage.getItem("mori_music_path") || "Music/Mori");
-  add("Download/Mori/Music");
-  add(localStorage.getItem("mori_photo_path") || "Pictures/Mori");
-  add(localStorage.getItem("mori_pdf_path") || "Documents/Mori");
+  add(localStorage.getItem("mori_music_path") || "Music/Kruzen");
+  add("Download/Kruzen/Music");
+  add(localStorage.getItem("mori_photo_path") || "Pictures/Kruzen");
+  add(localStorage.getItem("mori_pdf_path") || "Documents/Kruzen");
   return folders;
 }
 
@@ -678,7 +678,7 @@ function loadVideoThumbnailAsync(item, img) {
     return;
   }
 
-  // 2. High priority: Mori download history cache (instant synchronous cover)
+  // 2. High priority: Kruzen download history cache (instant synchronous cover)
   const fromHist = getThumbFromHistory(item);
   if (fromHist) {
     persistThumb(item.path, fromHist);

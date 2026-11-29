@@ -23,7 +23,7 @@ public class DownloadForegroundService extends Service {
         try {
             PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (powerManager != null) {
-                wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Mori::DownloadWakeLock");
+                wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kruzen::DownloadWakeLock");
                 wakeLock.acquire(60 * 60 * 1000L); // 1 hour safety timeout
             }
         } catch (Exception e) {

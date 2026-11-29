@@ -378,15 +378,15 @@ public class MainActivity extends BridgeActivity {
                 
                 if (dir == null || !dir.exists()) {
                     File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                    String sub = "Mori";
+                    String sub = "Kruzen";
                     if (folder != null && !folder.isEmpty()) {
                         String clean = folder.replaceFirst("^/+", "");
                         if (clean.toLowerCase().startsWith("download/")) {
                             sub = clean.substring(9).replaceFirst("^/+", "");
                         } else if (clean.equalsIgnoreCase("download")) {
-                            sub = "Mori";
+                            sub = "Kruzen";
                         } else {
-                            sub = "Mori/" + clean;
+                            sub = "Kruzen/" + clean;
                         }
                     }
                     dir = new File(downloadsDir, sub);

@@ -1413,10 +1413,10 @@ export async function exportGalleryToPdf(
 
     // Dynamic folder structure for PDF exports
     let pdfSubfolder = (
-      localStorage.getItem("mori_download_path") || "Download/Mori"
+      localStorage.getItem("mori_download_path") || "Download/Kruzen"
     ).trim();
-    if (pdfSubfolder === "Mori") {
-      pdfSubfolder = "Download/Mori";
+    if (pdfSubfolder === "Kruzen") {
+      pdfSubfolder = "Download/Kruzen";
     }
     if (localStorage.getItem("mori_auto_folder") !== "false") {
       const firstUrl = (items[0]?.url || "").toLowerCase();

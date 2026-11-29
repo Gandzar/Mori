@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notif_channel_download">Mori 后台下载</string>
-    <string name="notif_channel_download_desc">下载媒体时保持 Mori 在后台运行</string>
-    <string name="notif_channel_complete">Mori 下载</string>
-    <string name="notif_channel_complete_desc">Mori 下载通知</string>
+    <string name="notif_channel_download">Kruzen 后台下载</string>
+    <string name="notif_channel_download_desc">下载媒体时保持 Kruzen 在后台运行</string>
+    <string name="notif_channel_complete">Kruzen 下载</string>
+    <string name="notif_channel_complete_desc">Kruzen 下载通知</string>
     <string name="notif_downloading">正在下载媒体…</string>
-    <string name="notif_downloader_title">Mori 下载器</string>
+    <string name="notif_downloader_title">Kruzen 下载器</string>
     <string name="notif_complete">下载完成 ✓</string>
     <string name="notif_failed">下载失败</string>
     <string name="notif_media">媒体</string>
