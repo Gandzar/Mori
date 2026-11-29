@@ -1,6 +1,6 @@
-/* Right-to-Left (RTL) Layout Overrides (Arabic, etc.) */
+/* Right-to-Left (RTL) Layout Overrides (Arabic, Kurdish, etc.) */
 
-/* Arabic Language Support */
+/* Arabic & Kurdish Language Support */
 [dir="rtl"] {
   text-align: right;
 }
@@ -39,8 +39,6 @@
 }
 
 [dir="rtl"] .dropdown-menu {
-  right: auto;
-  left: 0;
   text-align: right;
 }
 
@@ -76,3 +74,14 @@
 [dir="rtl"] .bg-slider-value {
   text-align: left;
 }
+
+[dir="rtl"] .download-bubble-container {
+  left: auto;
+  right: max(16px, calc((100vw - 500px) / 2 + 16px));
+}
+
+[dir="rtl"] .download-bubble-dropup {
+  left: auto;
+  right: 0;
+}
+

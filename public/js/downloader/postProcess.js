@@ -4,7 +4,6 @@ import {
   triggerHaptic,
   playCompletionSound,
   autoClearInputBox,
-  completeDownloadProgressToast,
 } from "../utils/index.js";
 import { translations } from "../i18n/index.js";
 import { currentLang } from "../modules/core.js";
@@ -23,6 +22,7 @@ export async function handlePostDownload({
   btn,
   originalContent,
   progressContainer,
+  meta = {},
 }) {
   triggerHaptic("success");
   if (!window._moriPlaylistDownloading) {
@@ -56,29 +56,31 @@ export async function handlePostDownload({
     new CustomEvent("mori_file_saved", {
       detail: {
         url: sourceUrl || url,
+        sourceUrl: sourceUrl || url,
         path: savedFile.path,
         uri: savedUri,
-        title: effectiveTitle,
+        title: meta.title || effectiveTitle,
+        thumbnail: meta.thumbnail || null,
+        type: meta.type || null,
       },
     }),
   );
 
-  if (window.MoriMainBridge?.scanMediaFile) {
-    try {
-      window.MoriMainBridge.scanMediaFile(savedFile.path || savedUri);
-    } catch (_) {}
+  const shouldSaveToPhotos =
+    localStorage.getItem("mori_save_to_photos") !== "false";
+  if (shouldSaveToPhotos) {
+    if (window.MoriMainBridge?.saveToCameraRoll) {
+      try {
+        window.MoriMainBridge.saveToCameraRoll(savedUri || savedFile.path);
+      } catch (_) {}
+    } else if (window.MoriMainBridge?.scanMediaFile) {
+      try {
+        window.MoriMainBridge.scanMediaFile(savedUri || savedFile.path);
+      } catch (_) {}
+    }
   }
 
-  const completeTitle =
-    translations[currentLang]?.["toast-download-complete"] ||
-    "Download Complete";
-  const dismissMs = window._moriPlaylistDownloading ? 1200 : 3000;
   const displayFolder = targetFolder.startsWith("/") ? targetFolder : `/${targetFolder}`;
-  completeDownloadProgressToast(
-    completeTitle,
-    displayFolder,
-    dismissMs,
-  );
 
   if (
     !window._moriPlaylistDownloading &&

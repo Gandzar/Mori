@@ -1,27 +1,12 @@
 // core.js — konstanta, DOM refs, state bersama
-import { translations } from "../i18n/index.js";
+import { translations, getInitialLanguage } from "../i18n/index.js";
 import { Filesystem } from "../utils/index.js";
 
-export const APP_VERSION = "4.3.3";
+export const APP_VERSION = "4.7.0";
 export const GITHUB_REPO = "coflyn/Mori";
 export const UPDATE_CHECK_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const REPO_URL = `https://github.com/${GITHUB_REPO}`;
 
-const tauriInvoke =
-  window.__TAURI__?.core?.invoke ||
-  window.__TAURI_INTERNALS__?.invoke ||
-  window.__TAURI__?.invoke;
-
-if (tauriInvoke && !window.Capacitor?.isNativePlatform?.()) {
-  document.documentElement.classList.add("is-desktop");
-  if (document.body) {
-    document.body.classList.add("is-desktop");
-  } else {
-    document.addEventListener("DOMContentLoaded", () => {
-      document.body?.classList.add("is-desktop");
-    });
-  }
-}
 
 export const urlInput = document.getElementById("urlInput");
 export const batchUrlInput = document.getElementById("batchUrlInput");
@@ -115,19 +100,20 @@ export function setIsEditingHistory(v) {
   isEditingHistory = v;
 }
 
-export const autoClearHistoryToggle = document.getElementById(
-  "autoClearHistoryToggle",
-);
 export const lockTypeSelect = document.getElementById("lockTypeSelect");
 export const setPinBtn = document.getElementById("setPinBtn");
 
 export let isHistoryUnlocked = false; // Session-based unlock state
 export let isSettingsUnlocked = false; // Session-based settings lock state
+export let isGalleryUnlocked = false; // Session-based gallery lock state
 export function setHistoryUnlocked(v) {
   isHistoryUnlocked = v;
 }
 export function setSettingsUnlocked(v) {
   isSettingsUnlocked = v;
+}
+export function setGalleryUnlocked(v) {
+  isGalleryUnlocked = v;
 }
 
 // Settings Elements
@@ -135,11 +121,9 @@ export const clearCacheBtn = document.getElementById("clearCacheBtn");
 export const wipeDataBtn = document.getElementById("wipeDataBtn");
 export const reportBugBtn = document.getElementById("reportBugBtn");
 export const checkUpdateBtn = document.getElementById("checkUpdateBtn");
-export const checkScraperUpdateBtn = document.getElementById("checkScraperUpdateBtn");
 export const platformVal = document.getElementById("platformVal");
 export const currentLangDisplay = document.getElementById("currentLangDisplay");
 export const darkModeToggle = document.getElementById("darkModeToggle");
-export const autoClearToggle = document.getElementById("autoClearToggle");
 export const howToUseBtn = document.getElementById("howToUseBtn");
 export const aboutAppBtn = document.getElementById("aboutAppBtn");
 export const incognitoToggle = document.getElementById("incognitoToggle");
@@ -172,7 +156,7 @@ export const hideGuideCheckbox = document.getElementById("hideGuideCheckbox");
 export const closeGuideBtn = document.getElementById("closeGuideBtn");
 export const guideToSettingsBtn = document.getElementById("guideToSettingsBtn");
 
-export let currentLang = localStorage.getItem("mori_lang") || "en";
+export let currentLang = getInitialLanguage();
 export function setCurrentLang(v) {
   currentLang = v;
 }
@@ -183,17 +167,6 @@ export const t = (key) =>
 
 export function openExternalUrl(targetUrl) {
   try {
-    const tauriInvoke =
-      window.__TAURI__?.core?.invoke ||
-      window.__TAURI_INTERNALS__?.invoke ||
-      window.__TAURI__?.invoke;
-    if (tauriInvoke) {
-      tauriInvoke("tauri_open_url", { url: targetUrl }).catch(() => {
-        window.open(targetUrl, "_blank");
-      });
-      return;
-    }
-
     if (window.Capacitor?.isNativePlatform?.()) {
       window.open(targetUrl, "_system");
     } else {
@@ -233,23 +206,7 @@ export async function updateStorageInfo() {
 
   try {
     let totalSize = 0;
-    const tauriInvoke =
-      window.__TAURI__?.core?.invoke ||
-      window.__TAURI_INTERNALS__?.invoke ||
-      window.__TAURI__?.invoke;
-
-    if (tauriInvoke) {
-      try {
-        const desktopSize = await tauriInvoke("tauri_get_folder_size", {
-          folder: "Mori",
-        });
-        if (typeof desktopSize === "number") {
-          totalSize = desktopSize;
-        }
-      } catch (err) {
-        console.warn("Tauri folder size error:", err);
-      }
-    } else if (Filesystem) {
+    if (Filesystem) {
       totalSize += await getFolderSize("", "CACHE");
       const primary = await getFolderSize("Download/Mori", "EXTERNAL_STORAGE");
       const legacy = await getFolderSize("Download/Mori", "EXTERNAL");

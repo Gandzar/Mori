@@ -1,7 +1,7 @@
 {
-  "scraperVersion": 2,
-  "updatedAt": 1789818590309,
+  "scraperVersion": 8,
+  "updatedAt": 1795908631140,
   "minAppVersion": "4.3.0",
-  "sourceHash": "ca64a487f73b999ecb4c706bbacd8f5c94ad859d3209eb416617426e00ccf705",
-  "changelog": "Initial versioned scraper core"
+  "sourceHash": "b8c75e4b6ef5eef175cdad76b304f1fef5b82ca2072a8983bf4a90e2831eda17",
+  "changelog": "Fix TikTokIO API endpoint, Facebook download link parsing, and YouTube Server 2 API key"
 }

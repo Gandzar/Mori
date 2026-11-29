@@ -11,6 +11,30 @@ import {
 import { currentLang } from "../modules/core.js";
 import { renderMediaSlides } from "./result.js";
 
+export function detectMediaType(pathOrUrl, explicitType) {
+  const upper = (explicitType || "").toUpperCase();
+  if (upper.includes("PDF")) return "PDF";
+  if (upper.includes("VIDEO") || upper.includes("MP4")) return "VIDEO";
+  if (
+    upper.includes("AUDIO") ||
+    upper.includes("MP3") ||
+    upper.includes("WAV") ||
+    upper.includes("M4A")
+  )
+    return "MP3";
+  if (upper.includes("IMAGE") || upper.includes("PHOTO")) return "IMAGE";
+
+  const clean = String(pathOrUrl || "")
+    .toLowerCase()
+    .split("?")[0]
+    .split("#")[0];
+  if (/\.pdf$/i.test(clean)) return "PDF";
+  if (/\.(mp4|webm|mov|mkv|m4v|3gp|flv)$/i.test(clean)) return "VIDEO";
+  if (/\.(mp3|wav|m4a|aac|flac|ogg|opus|weba)$/i.test(clean)) return "MP3";
+  if (/\.(jpe?g|png|webp|gif|svg|avif|bmp)$/i.test(clean)) return "IMAGE";
+  return "IMAGE";
+}
+
 export function getCleanDirectoryPath(item, rawFile, itemType) {
   let p = rawFile || "";
   if (!p) {
@@ -187,22 +211,9 @@ export async function showModal(item, onRedownload) {
         pathOrUri.startsWith("https://") ||
         pathOrUri.startsWith("data:") ||
         pathOrUri.startsWith("blob:") ||
-        pathOrUri.startsWith("asset:") ||
-        pathOrUri.startsWith("tauri:")
+        pathOrUri.startsWith("asset:")
       ) {
         return pathOrUri;
-      }
-      const tauriConvert =
-        window.__TAURI__?.core?.convertFileSrc ||
-        window.__TAURI_INTERNALS__?.convertFileSrc ||
-        window.__TAURI__?.convertFileSrc;
-      if (tauriConvert) {
-        let p = String(pathOrUri);
-        p = p.replace(/^file:\/\//i, "");
-        try {
-          p = decodeURIComponent(p);
-        } catch (_) {}
-        return tauriConvert(p);
       }
       const rawFile = toRawFileUrl(pathOrUri);
       return window.Capacitor?.convertFileSrc(rawFile) || rawFile;
@@ -219,15 +230,12 @@ export async function showModal(item, onRedownload) {
         localFiles.forEach((file) => {
           if (file && (file.path || file.uri)) {
             const fileSrc = file.uri || file.path;
-            const mediaType =
-              file.type ||
-              (fileSrc.toLowerCase().endsWith(".mp4")
-                ? "VIDEO"
-                : fileSrc.toLowerCase().endsWith(".mp3")
-                  ? "MP3"
-                  : "IMAGE");
+            const mediaType = detectMediaType(fileSrc, file.type);
 
-            const thumb = file.thumbnail || item.localThumbnail || item.thumbnail;
+            const isImg = mediaType === "IMAGE";
+            const thumb = isImg
+              ? toCapacitorUrl(fileSrc)
+              : file.thumbnail || item.localThumbnail || item.thumbnail;
 
             displayItems.push({
               url: toCapacitorUrl(fileSrc),
@@ -244,17 +252,14 @@ export async function showModal(item, onRedownload) {
         });
       } else if (item.localUri) {
         const fileSrc = item.localUri;
-        const mediaType = fileSrc.toLowerCase().endsWith(".mp4")
-          ? "VIDEO"
-          : fileSrc.toLowerCase().endsWith(".mp3")
-            ? "MP3"
-            : "IMAGE";
+        const mediaType = detectMediaType(fileSrc, item.type);
+        const isImg = mediaType === "IMAGE";
         displayItems.push({
           url: toCapacitorUrl(fileSrc),
           rawPath: item.localUri,
           rawUri: item.localUri,
           type: mediaType,
-          thumbnail: item.localThumbnail || item.thumbnail,
+          thumbnail: isImg ? toCapacitorUrl(fileSrc) : (item.localThumbnail || item.thumbnail),
           title: item.title,
           isLocal: true,
         });
@@ -262,20 +267,15 @@ export async function showModal(item, onRedownload) {
         item.downloads.forEach((dl) => {
           if (dl && (dl.localUrl || dl.localSrc)) {
             const localUrl = dl.localUrl || dl.localSrc;
-            const mediaType =
-              dl.type ||
-              (localUrl.toLowerCase().includes(".mp4")
-                ? "VIDEO"
-                : localUrl.toLowerCase().includes(".mp3")
-                  ? "MP3"
-                  : "IMAGE");
+            const mediaType = detectMediaType(localUrl, dl.type);
+            const isImg = mediaType === "IMAGE";
             displayItems.push({
               url: localUrl,
-              remoteUrl: dl.url || dl.src,
+              remoteUrl: null,
               rawPath: dl.localPath || dl.path || localUrl,
               rawUri: dl.localUri || dl.uri || localUrl,
               type: mediaType,
-              thumbnail: dl.thumbnail || item.localThumbnail || item.thumbnail,
+              thumbnail: isImg ? localUrl : (dl.thumbnail || item.localThumbnail || item.thumbnail),
               title: dl.title || item.title,
               isLocal: true,
             });
@@ -292,22 +292,30 @@ export async function showModal(item, onRedownload) {
 
       if (photoDownloads.length > 0) {
         photoDownloads.forEach((dl) => {
+          const photoUrl = dl.url || dl.src;
           displayItems.push({
-            url: dl.url || dl.src,
+            url: photoUrl,
             type: "IMAGE",
-            thumbnail: dl.thumbnail || item.thumbnail,
+            thumbnail: dl.thumbnail || photoUrl || item.thumbnail,
             title: dl.title || item.title,
             isLocal: false,
           });
         });
       } else {
+        const firstDl = item.downloads?.[0];
+        const mediaType = detectMediaType(
+          firstDl?.url || item.url,
+          firstDl?.type || item.type,
+        );
+
         displayItems.push({
           url:
+            (mediaType === "IMAGE" && (item.thumbnail || firstDl?.url)) ||
+            firstDl?.url ||
             item.thumbnail ||
-            (item.downloads && item.downloads[0]?.url) ||
             item.url ||
             "",
-          type: "IMAGE",
+          type: mediaType,
           thumbnail: item.thumbnail,
           title: item.title,
           isLocal: false,
@@ -351,7 +359,10 @@ export async function showModal(item, onRedownload) {
           if (playerContainer && typeof playerContainer._tryAutoPlay === "function") {
             playerContainer._tryAutoPlay();
           } else if (media) {
-            media.loop = localStorage.getItem("mori_loop") !== "false";
+            const isLoop = localStorage.getItem("mori_loop") !== "false";
+            media.loop = isLoop;
+            if (isLoop) media.setAttribute("loop", "");
+            else media.removeAttribute("loop");
             if (localStorage.getItem("mori_autoplay") !== "false") {
               if (media.paused) {
                 const playPromise = media.play();
@@ -427,7 +438,10 @@ export async function showModal(item, onRedownload) {
         }
         modalPath.title = dirPath;
 
-        if (!hasDownloadedFiles || !currentSlide.isLocal) {
+        const hadDownloadedFiles =
+          (item.localFiles && item.localFiles.length > 0) || !!item.localUri;
+
+        if (hadDownloadedFiles && (!hasDownloadedFiles || !currentSlide.isLocal)) {
           showMissingStatus();
         } else {
           clearMissingStatus();
@@ -517,12 +531,42 @@ export async function showModal(item, onRedownload) {
     }
 
     if (hasDownloadedFiles) {
-      slidesWrapper.addEventListener("error", showMissingStatus, true);
       slidesWrapper.addEventListener(
-        "mori_media_load_error",
-        showMissingStatus,
+        "error",
+        (e) => {
+          const target = e.target;
+          if (
+            target &&
+            (target.tagName === "VIDEO" ||
+              target.tagName === "AUDIO" ||
+              target.tagName === "IMG") &&
+            !target.classList.contains("fallback-img") &&
+            !target.classList.contains("poster-img") &&
+            !target.classList.contains("audio-artwork-img")
+          ) {
+            const activeSlide = displayItems[modalCurrentSlide];
+            // Artwork image in audio slide must never mark audio file as missing
+            if (activeSlide?.type === "MP3" && target.tagName === "IMG") {
+              return;
+            }
+            // For audio/video, dedicated fallback handles playback; only mori_media_load_error marks missing
+            if (target.tagName === "AUDIO" || target.tagName === "VIDEO") {
+              return;
+            }
+            if (activeSlide?.isLocal) {
+              showMissingStatus();
+            }
+          }
+        },
+        true,
       );
+      slidesWrapper.addEventListener("mori_media_load_error", showMissingStatus);
+      slidesWrapper.addEventListener("mori_media_loaded", clearMissingStatus);
       slidesWrapper.addEventListener("loadeddata", clearMissingStatus, true);
+      slidesWrapper.addEventListener("loadedmetadata", clearMissingStatus, true);
+      slidesWrapper.addEventListener("canplay", clearMissingStatus, true);
+      slidesWrapper.addEventListener("canplaythrough", clearMissingStatus, true);
+      slidesWrapper.addEventListener("playing", clearMissingStatus, true);
       slidesWrapper.addEventListener("load", clearMissingStatus, true);
     }
 
@@ -581,6 +625,13 @@ export async function showModal(item, onRedownload) {
     }
 
     if (redownloadBtn) {
+      const isLocalToolItem = typeof item.url === "string" && item.url.startsWith("mori-tool:");
+      if (isLocalToolItem) {
+        redownloadBtn.classList.add("hidden");
+      } else {
+        redownloadBtn.classList.remove("hidden");
+      }
+
       redownloadBtn.onclick = (e) => {
         e.stopPropagation();
         window._moriIsModalOpen = false;

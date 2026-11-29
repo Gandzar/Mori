@@ -6,11 +6,12 @@ import { currentLang } from "../modules/core.js";
 /**
  * Removes temporary .tmp files across all search directories
  */
-export async function cleanupTempFiles(fullPath, fileName, directoriesToTry) {
-  if (!Filesystem) return;
+export async function cleanupTempFiles(fullPath, targetName, directoriesToTry) {
+  if (!Filesystem || !targetName) return;
+  const tempName = targetName.endsWith(".tmp") ? targetName : `${targetName}.tmp`;
   for (const dir of directoriesToTry) {
     await Filesystem.deleteFile({
-      path: fullPath + "/" + `${fileName}.tmp`,
+      path: fullPath + "/" + tempName,
       directory: dir,
     }).catch(() => {});
   }
@@ -30,7 +31,7 @@ export async function deleteSavedFile(savedFile, directoriesToTry) {
 }
 
 /**
- * Executes file download using Tauri, Capacitor Filesystem, or CapacitorHttp fallback
+ * Executes file download using Capacitor Filesystem or CapacitorHttp fallback
  */
 export async function saveToStorage({
   actualDownloadUrl,
@@ -40,6 +41,7 @@ export async function saveToStorage({
   downloadHeaders,
   directoriesToTry,
   checkCancelled,
+  onSaving,
 }) {
   let savedFile = null;
   let successfulDir = "EXTERNAL_STORAGE";
@@ -52,41 +54,16 @@ export async function saveToStorage({
   );
   const maxAttempts = isAutoRetry ? customMaxRetry : 1;
 
-  const tauriInvoke =
-    window.__TAURI__?.core?.invoke ||
-    window.__TAURI_INTERNALS__?.invoke ||
-    window.__TAURI__?.invoke;
+  // 1. Mobile / Capacitor Filesystem Download
+  const tempFileName = `${fileName}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.tmp`;
 
-  // 1. Desktop / Tauri Invocation
-  if (tauriInvoke) {
-    try {
-      const desktopRes = await tauriInvoke("tauri_download_file", {
-        url: actualDownloadUrl,
-        filename: fileName,
-        folder: fullPath || targetFolder || "",
-        headers: downloadHeaders || {},
-      });
-      if (desktopRes && desktopRes.status) {
-        savedFile = { path: desktopRes.path, uri: desktopRes.uri };
-      }
-    } catch (tErr) {
-      console.warn("Tauri native download failed:", tErr);
-      throw new Error(
-        typeof tErr === "string"
-          ? tErr
-          : tErr?.message || JSON.stringify(tErr),
-      );
-    }
-  }
-
-  // 2. Mobile / Capacitor Filesystem Download
   if (!savedFile && Filesystem) {
     for (const dir of directoriesToTry) {
       if (savedFile) break;
       attempts = 0;
       while (attempts < maxAttempts && !savedFile) {
         if (checkCancelled()) {
-          await cleanupTempFiles(fullPath, fileName, directoriesToTry);
+          await cleanupTempFiles(fullPath, tempFileName, directoriesToTry);
           return { savedFile: null, successfulDir, cancelled: true };
         }
         attempts++;
@@ -99,7 +76,6 @@ export async function saveToStorage({
           const isForceIpv4 =
             localStorage.getItem("mori_force_ipv4") === "true";
 
-          const tempFileName = `${fileName}.tmp`;
           const dlOpts = {
             url: actualDownloadUrl,
             path: fullPath + "/" + tempFileName,
@@ -112,6 +88,43 @@ export async function saveToStorage({
 
           const tempSaved = await Filesystem.downloadFile(dlOpts);
           if (tempSaved) {
+            // Guard against saving small HTML error / 403 access denied pages as video files
+            const stat = await Filesystem.stat({
+              path: fullPath + "/" + tempFileName,
+              directory: dir,
+            }).catch(() => null);
+            if (stat && typeof stat.size === "number" && stat.size > 0 && stat.size < 500) {
+              await Filesystem.deleteFile({
+                path: fullPath + "/" + tempFileName,
+                directory: dir,
+              }).catch(() => {});
+              throw new Error(`Downloaded file too small (${stat.size} bytes), CDN access denied`);
+            }
+            if (stat && typeof stat.size === "number" && stat.size > 0 && stat.size < 250000) {
+              try {
+                const head = await Filesystem.readFile({
+                  path: fullPath + "/" + tempFileName,
+                  directory: dir,
+                  length: 512,
+                });
+                const headStr = typeof head?.data === "string" ? head.data : "";
+                if (
+                  /<(!doctype|html|head|title>access denied)/i.test(headStr) ||
+                  headStr.includes("Access Denied") ||
+                  headStr.includes("403 Forbidden")
+                ) {
+                  await Filesystem.deleteFile({
+                    path: fullPath + "/" + tempFileName,
+                    directory: dir,
+                  }).catch(() => {});
+                  throw new Error(`Downloaded file is an HTML error page (${stat.size} bytes), CDN access denied`);
+                }
+              } catch (readErr) {
+                if (readErr.message?.includes("CDN access denied")) throw readErr;
+              }
+            }
+
+            onSaving?.();
             // Rename .tmp to actual file name atomically on completion
             try {
               await Filesystem.rename({
@@ -142,7 +155,7 @@ export async function saveToStorage({
           );
           // Clean up leftover .tmp file on error
           await Filesystem.deleteFile({
-            path: fullPath + "/" + `${fileName}.tmp`,
+            path: fullPath + "/" + tempFileName,
             directory: dir,
           }).catch(() => {});
 
@@ -158,10 +171,14 @@ export async function saveToStorage({
               });
               if (
                 httpRes &&
-                httpRes.status === 200 &&
+                (httpRes.status === 200 || httpRes.status === 206) &&
                 httpRes.data &&
-                typeof httpRes.data === "string"
+                typeof httpRes.data === "string" &&
+                !/^(<!|<html|<head)/i.test(httpRes.data.trim()) &&
+                !httpRes.data.includes("Access Denied") &&
+                !httpRes.data.includes("403 Forbidden")
               ) {
+                onSaving?.();
                 await Filesystem.writeFile({
                   path: fullPath + "/" + fileName,
                   data: httpRes.data,
@@ -184,10 +201,10 @@ export async function saveToStorage({
 
   if (!savedFile) {
     if (checkCancelled()) {
-      await cleanupTempFiles(fullPath, fileName, directoriesToTry);
+      await cleanupTempFiles(fullPath, tempFileName, directoriesToTry);
       return { savedFile: null, successfulDir, cancelled: true };
     }
-    await cleanupTempFiles(fullPath, fileName, directoriesToTry);
+    await cleanupTempFiles(fullPath, tempFileName, directoriesToTry);
     throw new Error(
       translations[currentLang]?.["toast-download-failed"] || "Download failed",
     );

@@ -18,9 +18,13 @@ import {
   scrapeFacebook,
   scrapeBandcamp,
   scrapePixiv,
+  scrapeReddit,
+  scrapeTeraBox,
 } from "../scrapers/index.js";
 
+import { t } from "../i18n/index.js";
 import { cleanUrl } from "../utils/index.js";
+import { firstHttpUrl, parseShareText } from "../utils/shareLink.js";
 
 /**
  * Extracts and sanitizes valid HTTP/HTTPS URLs from raw batch text input.
@@ -28,18 +32,39 @@ import { cleanUrl } from "../utils/index.js";
  * @param {string} rawText
  * @returns {string[]} Array of unique, valid URLs
  */
+function shareKeptMessage(share) {
+  const code = share.password
+    ? t("toast-share-code", { code: share.password })
+    : "";
+  return t("toast-share-kept", {
+    platform: t(`share-platform-${share.platform}`),
+    code,
+  });
+}
+
 export function extractBatchUrls(rawText) {
   if (!rawText || typeof rawText !== "string") return [];
 
-  const urlRegex = /(https?:\/\/[^\s,]+)/gi;
-  const matches = rawText.match(urlRegex) || [];
-  const validUrls = [];
+  const urlRegex = /https?:\/\/[^\s,]+/gi;
+  const found = [];
+  let match;
+  while ((match = urlRegex.exec(rawText))) {
+    found.push({ index: match.index, length: match[0].length });
+  }
 
-  for (let rawUrl of matches) {
+  const validUrls = [];
+  for (let i = 0; i < found.length; i++) {
+    const previousEnd =
+      i === 0 ? 0 : found[i - 1].index + found[i - 1].length;
+    const start = Math.max(previousEnd, found[i].index - 60);
+    const end = i + 1 < found.length ? found[i + 1].index : rawText.length;
+    const slice = rawText.slice(start, end);
     try {
-      let cleaned = cleanUrl(rawUrl.trim());
+      const share = parseShareText(slice);
+      let cleaned = share ? share.url : cleanUrl(firstHttpUrl(slice));
+      if (!cleaned) continue;
       if (cleaned.startsWith("http://")) {
-        cleaned = cleaned.replace("http://", "https://");
+        cleaned = "https://" + cleaned.slice("http://".length);
       }
       if (!validUrls.includes(cleaned)) {
         validUrls.push(cleaned);
@@ -87,11 +112,16 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
 
   try {
     let data = null;
+    const share = parseShareText(url);
+    if (share) {
+      return { status: false, message: shareKeptMessage(share) };
+    }
 
     if (
       url.includes("tiktok.com") ||
       url.includes("vt.tiktok.com") ||
-      url.includes("vm.tiktok.com")
+      url.includes("vm.tiktok.com") ||
+      url.includes("tt.site")
     ) {
       setTikTokSource(isServer2 ? "tikdownloader" : "tiktokio");
       data = await scrapeTikTok(url);
@@ -116,15 +146,25 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
       url.includes("youtu.be") ||
       url.includes("music.youtube.com")
     ) {
+      const videoMatch = url.match(
+        /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts|live)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i,
+      );
+      const isPlaylist =
+        url.includes("list=") && (!videoMatch?.[1] || url.includes("/playlist"));
+      const targetYouTubeUrl =
+        !isPlaylist && videoMatch?.[1]
+          ? `https://www.youtube.com/watch?v=${videoMatch[1]}`
+          : url;
+
       setYouTubeSource(isServer2 ? "mobi" : "gg");
-      data = await scrapeYouTube(url);
+      data = await scrapeYouTube(targetYouTubeUrl);
       if (!data || !data.status) {
         setYouTubeSource(isServer2 ? "gg" : "mobi");
-        data = await scrapeYouTube(url);
+        data = await scrapeYouTube(targetYouTubeUrl);
       }
     } else if (
       url.includes("twitter.com") ||
-      url.includes("x.com") ||
+      /(?:^|[/.])x\.com(?:[/?#:]|$)/i.test(url) ||
       url.includes("fxtwitter.com") ||
       url.includes("vxtwitter.com")
     ) {
@@ -169,6 +209,18 @@ export async function analyzeUrlSilent(url, preferServer = "auto") {
       data = await scrapeBandcamp(url);
     } else if (url.includes("pixiv.net")) {
       data = await scrapePixiv(url);
+    } else if (url.includes("reddit.com") || url.includes("redd.it")) {
+      data = await scrapeReddit(url);
+    } else if (
+      url.includes("terabox") ||
+      url.includes("1024tera") ||
+      url.includes("nephobox") ||
+      url.includes("4funbox") ||
+      url.includes("mirrobox") ||
+      url.includes("momerybox") ||
+      url.includes("tibibox")
+    ) {
+      data = await scrapeTeraBox(url);
     } else {
       data = { status: false, message: "URL not supported yet." };
     }

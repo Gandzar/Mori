@@ -19,17 +19,20 @@ import {
   scrapeThreads,
   scrapeBandcamp,
   scrapePixiv,
+  scrapeReddit,
+  scrapeTeraBox,
 } from "./scrapers/index.js";
 import { cleanUrl } from "./utils/urlUtils.js";
 import { getUserAgent } from "./utils/index.js";
-import { translations } from "./i18n/index.js";
+import { translations, getInitialLanguage, t } from "./i18n/index.js";
 import { safeSetHistory } from "./modules/history.js";
+import { generateFileName, sanitizeTitle } from "./downloader/filename.js";
 
-let currentLang = localStorage.getItem("mori_lang") || "en";
+let currentLang = getInitialLanguage();
 let lang = translations[currentLang] || translations.en;
 
 function applyShareLanguage() {
-  currentLang = localStorage.getItem("mori_lang") || "en";
+  currentLang = getInitialLanguage();
   lang = translations[currentLang] || translations.en;
   document.documentElement.lang = currentLang;
   document.documentElement.setAttribute(
@@ -104,13 +107,13 @@ const SERVERS = {
 };
 
 function detectPlatform(url) {
-  if (url.includes("tiktok.com")) return "tiktok";
+  if (url.includes("tiktok.com") || url.includes("tt.site")) return "tiktok";
   if (url.includes("instagram.com")) return "instagram";
   if (url.includes("youtube.com") || url.includes("youtu.be")) return "youtube";
   if (
     url.includes("twitter.com") ||
-    url.includes("x.com") ||
-    url.includes("t.co")
+    /(?:^|[/.])x\.com(?:[/?#:]|$)/i.test(url) ||
+    /(?:^|[/.])t\.co(?:[/?#:]|$)/i.test(url)
   )
     return "twitter";
   if (url.includes("spotify.com")) return "spotify";
@@ -137,6 +140,17 @@ function detectPlatform(url) {
     return "threads";
   if (url.includes("bandcamp.com")) return "bandcamp";
   if (url.includes("pixiv.net")) return "pixiv";
+  if (url.includes("reddit.com") || url.includes("redd.it")) return "reddit";
+  if (
+    url.includes("terabox") ||
+    url.includes("1024tera") ||
+    url.includes("nephobox") ||
+    url.includes("4funbox") ||
+    url.includes("mirrobox") ||
+    url.includes("momerybox") ||
+    url.includes("tibibox")
+  )
+    return "terabox";
   return "unknown";
 }
 
@@ -293,6 +307,10 @@ window.startAnalyze = async function () {
       data = await scrapeBandcamp(targetUrl);
     } else if (currentPlatform === "pixiv") {
       data = await scrapePixiv(targetUrl);
+    } else if (currentPlatform === "reddit") {
+      data = await scrapeReddit(targetUrl);
+    } else if (currentPlatform === "terabox") {
+      data = await scrapeTeraBox(targetUrl);
     } else {
       data = {
         status: false,
@@ -455,7 +473,7 @@ async function triggerDownload(dlItem, title, idx) {
         }
       });
       if (foundLink) finalUrl = foundLink;
-      else throw new Error("Could not resolve Apple Music download link");
+      else throw new Error(t("err-resolve-download"));
     } else if (finalUrl.startsWith("spotidown_resolve:")) {
       const parts = finalUrl.replace("spotidown_resolve:", "").split("|||");
       const payloadStr = parts[0];
@@ -494,38 +512,54 @@ async function triggerDownload(dlItem, title, idx) {
         }
       });
       if (foundLink) finalUrl = foundLink;
-      else throw new Error("Could not resolve SpotiDown download link");
+      else throw new Error(t("err-resolve-download"));
     } else if (finalUrl.startsWith("soundloaders_resolve:")) {
       const parts = finalUrl.replace("soundloaders_resolve:", "").split("|||");
       const dataVal = parts[0];
       const tokenVal = parts[1];
-      const BASE = "https://soundloaders.app";
+      const baseVal = parts[2] ? decodeURIComponent(parts[2]) : "";
+      const BASE = "https://spotimate.app";
+      const boundary =
+        "----WebKitFormBoundary" + Math.random().toString(36).substring(2);
+      const fields = {
+        data: dataVal,
+        token: tokenVal,
+        track_token: tokenVal,
+        ...(baseVal ? { base: baseVal } : {}),
+      };
+      let mpBody = "";
+      for (const [k, v] of Object.entries(fields)) {
+        if (v !== undefined && v !== null) {
+          mpBody += `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
+        }
+      }
+      mpBody += `--${boundary}--\r\n`;
+
       const resRaw = window.MoriShareBridge.httpRequest(
         JSON.stringify({
-          url: BASE + "/action/tracks",
+          url: BASE + "/action/track",
           method: "POST",
           headers: {
-            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Content-Type": `multipart/form-data; boundary=${boundary}`,
             "User-Agent": getUserAgent(),
-            "X-Requested-With": "XMLHttpRequest",
-            Referer: BASE + "/",
+            Referer: BASE + "/en1",
             Origin: BASE,
           },
-          data:
-            "data=" +
-            encodeURIComponent(dataVal) +
-            "&track_token=" +
-            encodeURIComponent(tokenVal),
+          data: mpBody,
         }),
       );
       const res = JSON.parse(resRaw);
       let dd = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-      let dlHtml = dd?.html || "";
-      const match = dlHtml.match(
-        /href=["'](https:\/\/dl\.soundloaders\.app\/cdnv1\?token=[^"']+)["']/,
-      );
+      let dlHtml = (typeof dd === "object" ? dd?.html || dd?.data : dd) || "";
+      const match =
+        dlHtml.match(
+          /href=["'](https:\/\/(?:dl\.spotimate\.app|dl\.soundloaders\.app)[^"']+)["']/,
+        ) ||
+        dlHtml.match(
+          /href=["'](https:\/\/[^"']*(?:cdnv1|\/v1\?token=)[^"']+)["']/,
+        );
       if (match && match[1]) finalUrl = match[1];
-      else throw new Error("Could not resolve Soundloaders download link");
+      else throw new Error(t("err-resolve-download"));
     } else if (
       finalUrl.startsWith("youtube_resolve:") ||
       finalUrl.startsWith("ytmp3gg_resolve:")
@@ -539,15 +573,19 @@ async function triggerDownload(dlItem, title, idx) {
       let downloadUrl = null;
 
       try {
+        const DEFAULT_API_KEY =
+          "ytmp3_572dd96834f5c4a575b198d63e1df13e0caf73667c6fdfe39dc6160fb4246b55";
+        const mobiHeaders = {
+          Origin: "https://ytmp3.gl",
+          Referer: "https://ytmp3.gl/",
+          "User-Agent": getUserAgent(),
+          Accept: "application/json, text/plain, */*",
+        };
         const initRaw = window.MoriShareBridge.httpRequest(
           JSON.stringify({
-            url: "https://a.ymcdn.org/api/v1/init?p=y&23=1llum1n471",
+            url: `https://fancy-sea-5d3d.holy-breeze-fec5.workers.dev/?m=i&k=${DEFAULT_API_KEY}&v=${ytId}&f=${format}&_=${Date.now()}`,
             method: "GET",
-            headers: {
-              Origin: "https://ytmp3.mobi",
-              Referer: "https://ytmp3.mobi/",
-              "User-Agent": getUserAgent(),
-            },
+            headers: mobiHeaders,
           }),
         );
         const initRes = JSON.parse(initRaw);
@@ -556,44 +594,22 @@ async function triggerDownload(dlItem, title, idx) {
             ? JSON.parse(initRes.data)
             : initRes.data;
 
-        if (initData && !initData.error && initData.convertURL) {
-          const convRaw = window.MoriShareBridge.httpRequest(
-            JSON.stringify({
-              url: `${initData.convertURL}&v=${ytId}&f=${format}`,
-              method: "GET",
-              headers: {
-                Origin: "https://ytmp3.mobi",
-                Referer: "https://ytmp3.mobi/",
-                "User-Agent": getUserAgent(),
-              },
-            }),
-          );
-          const convRes = JSON.parse(convRaw);
-          const convData =
-            typeof convRes.data === "string"
-              ? JSON.parse(convRes.data)
-              : convRes.data;
+        if (initData && !initData.error) {
+          let dlUrl = initData.downloadURL;
+          let progUrl = initData.progressURL;
+          let progress = 0;
+          let attempts = 0;
+          const maxAttempts = 30;
 
-          if (convData && !convData.error) {
-            let dlUrl = convData.downloadURL;
-            let progUrl = convData.progressURL;
-            let progress = 0;
-            let attempts = 0;
-            const maxAttempts = 30;
-
+          if (initData.status === "progress" && progUrl) {
             while (progress < 3 && attempts < maxAttempts) {
               await new Promise((r) => setTimeout(r, 1500));
-              if (!progUrl) break;
 
               const progRaw = window.MoriShareBridge.httpRequest(
                 JSON.stringify({
-                  url: progUrl,
+                  url: `${progUrl}&_=${Date.now()}`,
                   method: "GET",
-                  headers: {
-                    Origin: "https://ytmp3.mobi",
-                    Referer: "https://ytmp3.mobi/",
-                    "User-Agent": getUserAgent(),
-                  },
+                  headers: mobiHeaders,
                 }),
               );
               try {
@@ -603,7 +619,11 @@ async function triggerDownload(dlItem, title, idx) {
                     ? JSON.parse(progRes.data)
                     : progRes.data || progRes;
                 if (!progData || progData.error) break;
-                progress = progData.progress;
+                if (progData.status === "download" && progData.downloadURL) {
+                  dlUrl = progData.downloadURL;
+                  break;
+                }
+                progress = progData.progress || 0;
                 if (progData.downloadURL) dlUrl = progData.downloadURL;
                 if (progress >= 3) break;
               } catch (_) {
@@ -611,12 +631,15 @@ async function triggerDownload(dlItem, title, idx) {
               }
               attempts++;
             }
+          }
 
-            if (dlUrl && progress >= 3) {
-              if (dlUrl.startsWith("//")) dlUrl = "https:" + dlUrl;
-              if (dlUrl.startsWith("/")) dlUrl = "https://ytmp3.mobi" + dlUrl;
-              downloadUrl = dlUrl;
+          if (dlUrl) {
+            if (dlUrl.startsWith("//")) dlUrl = "https:" + dlUrl;
+            if (dlUrl.startsWith("/")) {
+              dlUrl =
+                "https://fancy-sea-5d3d.holy-breeze-fec5.workers.dev" + dlUrl;
             }
+            downloadUrl = dlUrl;
           }
         }
       } catch (e) {}
@@ -690,13 +713,13 @@ async function triggerDownload(dlItem, title, idx) {
       }
 
       if (downloadUrl) finalUrl = downloadUrl;
-      else throw new Error("Could not resolve YouTube download link");
+      else throw new Error(t("err-resolve-download"));
     }
   } catch (err) {
     if (window.onDownloadFailed) {
       window.onDownloadFailed(
         filename,
-        err.message || "Failed to resolve link",
+        err.message || t("err-resolve-download"),
       );
     }
     return;
@@ -719,6 +742,13 @@ async function triggerDownload(dlItem, title, idx) {
     ) {
       dlHeaders.Referer = "https://media.ytmp3.gg/";
       dlHeaders.Origin = "https://media.ytmp3.gg";
+    } else if (
+      finalUrl.includes("holy-breeze-fec5.workers.dev") ||
+      finalUrl.includes("ytmp3.gl") ||
+      finalUrl.includes("gammacloud.net")
+    ) {
+      dlHeaders.Referer = "https://ytmp3.gl/";
+      dlHeaders.Origin = "https://ytmp3.gl";
     } else if (
       finalUrl.includes("ymcdn.org") ||
       finalUrl.includes("ytmp3.mobi")
@@ -770,16 +800,17 @@ function generateFilename(title, type, index) {
   if (isTrackType) {
     effectiveTitle =
       cleanTypeLabel.replace(/^\d+\.\s+/, "").trim() || cleanTypeLabel;
+  } else if (
+    index !== undefined &&
+    index !== null &&
+    (cleanTypeLabel.includes("PHOTO") ||
+      cleanTypeLabel.includes("IMAGE") ||
+      cleanTypeLabel.includes("Page"))
+  ) {
+    effectiveTitle = `${effectiveTitle}_${Number(index) + 1}`;
   }
 
-  let sanitized = (effectiveTitle || "")
-    .replace(/[\\/:*?"<>|#%&{}[\]@$^+=~`';,]/g, "")
-    .replace(/[^\w\s\-.\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/gi, "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .substring(0, 60);
-
-  if (!sanitized) sanitized = "Mori_Media";
+  const sanitized = sanitizeTitle(effectiveTitle, type);
 
   let ext = "mp4";
   const t = (type || "").toLowerCase();
@@ -796,49 +827,13 @@ function generateFilename(title, type, index) {
   else if (t.includes("png")) ext = "png";
   else if (t.includes("webp")) ext = "webp";
 
-  ext = ext.toLowerCase();
-
-  const template = localStorage.getItem("mori_filename") || "title";
-  let finalName = `${sanitized}.${ext}`;
-
-  if (template === "title-platform") {
-    let platform = "Media";
-    if (currentPlatform) {
-      if (currentPlatform === "tiktok" || currentPlatform === "douyin")
-        platform = "TikTok";
-      else if (currentPlatform === "instagram") platform = "Instagram";
-      else if (currentPlatform === "youtube") platform = "YouTube";
-      else if (currentPlatform === "twitter") platform = "Twitter";
-      else if (currentPlatform === "facebook") platform = "Facebook";
-      else if (currentPlatform === "pinterest") platform = "Pinterest";
-      else if (currentPlatform === "spotify") platform = "Spotify";
-      else if (currentPlatform === "rednote") platform = "RedNote";
-      else if (currentPlatform === "applemusic") platform = "AppleMusic";
-      else if (currentPlatform === "bilibili") platform = "Bilibili";
-      else if (currentPlatform === "pixiv") platform = "Pixiv";
-      else if (currentPlatform === "bandcamp") platform = "Bandcamp";
-    }
-    finalName = `${sanitized}_${platform}.${ext}`;
-  } else if (template === "title-date") {
-    const dateStr = new Date().toISOString().split("T")[0];
-    finalName = `${sanitized}_${dateStr}.${ext}`;
-  } else if (template === "title") {
-    finalName = `${sanitized}.${ext}`;
-  } else {
-    // title-timestamp
-    finalName = `${sanitized}_${Date.now()}.${ext}`;
-  }
-
-  // Strictly enforce lowercase extension
-  const dotP = finalName.lastIndexOf(".");
-  if (dotP > 0 && dotP < finalName.length - 1) {
-    finalName =
-      finalName.substring(0, dotP) +
-      "." +
-      finalName.substring(dotP + 1).toLowerCase();
-  }
-
-  return finalName;
+  return generateFileName(
+    sanitized,
+    ext,
+    window.__MORI_SHARE_URL || currentPlatform,
+    null,
+    type,
+  );
 }
 
 // Minimal History Sync
@@ -872,12 +867,16 @@ function saveHistory(result, url) {
       localFiles: existing ? existing.localFiles || [] : [],
       localUri: existing ? existing.localUri : null,
       localThumbnail: existing ? existing.localThumbnail : null,
+      favorite: existing ? existing.favorite || false : false,
+      favTimestamp: existing ? existing.favTimestamp || 0 : 0,
     };
 
     if (existingIdx !== -1) history.splice(existingIdx, 1);
     history.unshift(newItem);
 
-    const updated = history.slice(0, 100);
+    const limitVal = localStorage.getItem("mori_history_limit") || "unlimited";
+    const parsed = parseInt(limitVal, 10);
+    const updated = limitVal === "unlimited" ? history : history.slice(0, !isNaN(parsed) && parsed > 0 ? parsed : 100);
     safeSetHistory(updated);
     if (window.MoriShareBridge?.savePendingHistory) {
       window.MoriShareBridge.savePendingHistory(JSON.stringify(newItem));
@@ -907,7 +906,7 @@ function updateHistorySavedFile(filename, savedPath) {
           path: savedPath,
           uri: savedPath,
           type: isVideo ? "VIDEO" : isAudio ? "MP3" : "IMAGE",
-          thumbnail: null,
+          thumbnail: first.thumbnail || null,
           title: trackTitle,
         });
       }

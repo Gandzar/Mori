@@ -14,7 +14,6 @@ import {
   incognitoToggle,
   autoPasteToggle,
   dataSaverToggle,
-  autoClearHistoryToggle,
   wifiOnlyToggle,
   autoDownloadToggle,
   autoPlayToggle,
@@ -67,22 +66,6 @@ export function initBehaviorSettings() {
           : lang["toast-datasaver-off"] || "Data saver disabled",
       );
       renderHistory(onHistoryItemClick, onHistoryDeleteClick);
-    });
-  }
-
-  // Auto-Clear History Toggle
-  if (autoClearHistoryToggle) {
-    autoClearHistoryToggle.checked =
-      localStorage.getItem("mori_autoclear_history") === "true";
-    autoClearHistoryToggle.addEventListener("change", (e) => {
-      localStorage.setItem("mori_autoclear_history", e.target.checked);
-      const lang = translations[currentLang] || translations.en;
-      showToast(
-        e.target.checked
-          ? lang["toast-autoclear-history-on"] || "Auto-clear history enabled"
-          : lang["toast-autoclear-history-off"] ||
-              "Auto-clear history disabled",
-      );
     });
   }
 
@@ -233,6 +216,26 @@ export function initBehaviorSettings() {
         e.target.checked
           ? lang["toast-autofolder-on"] || "Platform subfolders enabled"
           : lang["toast-autofolder-off"] || "Platform subfolders disabled",
+      );
+    });
+  }
+
+  // Save to Photos (Camera Roll) Toggle
+  const saveToPhotosToggle = document.getElementById("saveToPhotosToggle");
+  if (saveToPhotosToggle) {
+    if (!isNativePlatform) {
+      const savePhotosItem = saveToPhotosToggle.closest(".settings-item");
+      if (savePhotosItem) savePhotosItem.style.display = "none";
+    }
+    saveToPhotosToggle.checked =
+      localStorage.getItem("mori_save_to_photos") !== "false";
+    saveToPhotosToggle.addEventListener("change", (e) => {
+      localStorage.setItem("mori_save_to_photos", e.target.checked);
+      const lang = translations[currentLang] || translations.en;
+      showToast(
+        e.target.checked
+          ? lang["toast-savephotos-on"] || "Save to Photos enabled"
+          : lang["toast-savephotos-off"] || "Save to Photos disabled",
       );
     });
   }

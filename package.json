@@ -1,19 +1,21 @@
 {
   "name": "mori",
-  "version": "4.3.3",
+  "private": true,
+  "version": "4.7.0",
   "description": "",
   "main": "index.js",
+  "workspaces": [
+    "cli"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node test/runner.js",
     "start": "node server.js",
     "compile:scrapers": "node scripts/compile-scrapers.mjs",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build",
+    "cli": "node cli/index.js",
+    "cli:publish": "npm run compile:scrapers && npm publish ./cli",
     "build:android": "npx cap sync android && cd android && ./gradlew assembleDebug",
     "build:android:release": "npx cap sync android && cd android && ./gradlew assembleRelease",
-    "build:ios:ipa": "export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 && npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath build/Mori.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=\"\" && mkdir -p Payload && cp -r build/Mori.xcarchive/Products/Applications/App.app Payload/ && zip -r \"Mori v4.3.3.ipa\" Payload && rm -rf Payload build",
-    "build:macos": "npm run tauri:build && rm -rf /tmp/dmg_build && mkdir -p /tmp/dmg_build && cp -r src-tauri/target/release/bundle/macos/Mori.app /tmp/dmg_build/ && cp src-tauri/README.txt /tmp/dmg_build/ && ln -s /Applications /tmp/dmg_build/Applications && hdiutil create -volname \"Mori\" -srcfolder /tmp/dmg_build -ov -format UDZO \"Mori-v4.3.3-macOS-arm64.dmg\" && rm -rf /tmp/dmg_build && tar -czf \"Mori-v4.3.3-macOS-arm64.app.tar.gz\" -C src-tauri/target/release/bundle/macos Mori.app"
+    "build:ios:ipa": "export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 && npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath build/Mori.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=\"\" && mkdir -p Payload && cp -r build/Mori.xcarchive/Products/Applications/App.app Payload/ && zip -r \"Mori v4.7.0.ipa\" Payload && rm -rf Payload build"
   },
   "keywords": [],
   "author": "",
@@ -31,7 +33,6 @@
     "@capacitor/network": "^7.0.4",
     "@capacitor/share": "^7.0.4",
     "@capgo/capacitor-native-biometric": "^7.6.0",
-    "mori-security": "file:packages/mori-security",
     "axios": "^1.16.0",
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",
@@ -40,9 +41,7 @@
     "form-data": "^4.0.6"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4",
-    "esbuild": "^0.28.2",
-    "javascript-obfuscator": "^5.6.0"
+    "esbuild": "^0.28.2"
   },
   "overrides": {
     "tar": "7.5.21",

@@ -11,6 +11,7 @@ import {
   Filesystem,
   CapacitorHttp,
   CHROME_UA,
+  copyToClipboard,
 } from "../utils/index.js";
 import {
   currentLang,
@@ -20,7 +21,9 @@ import {
   setSlideData,
 } from "../modules/core.js";
 import { startNativeDownload } from "./nativeDownload.js";
+import { downloadBubble } from "./downloadBubble.js";
 import { escapeHtml } from "../ui.js";
+import { ensurePdfLib } from "../utils/pdfHelper.js";
 
 export function renderMediaSlides(container, items, resultThumbnail) {
   if (!container) return;
@@ -44,28 +47,42 @@ export function renderMediaSlides(container, items, resultThumbnail) {
     const lowerUrl = rawUrl.toLowerCase();
     const upperType = dl.type ? dl.type.toUpperCase() : "";
 
-    const isImage =
-      lowerUrl.includes(".jpg") ||
-      lowerUrl.includes(".jpeg") ||
-      lowerUrl.includes(".png") ||
-      lowerUrl.includes(".webp") ||
-      lowerUrl.includes(".gif") ||
-      /\.(jpg|jpeg|png|webp|gif)/i.test(lowerUrl) ||
-      upperType.includes("IMAGE") ||
-      upperType.includes("GIF") ||
-      upperType.includes("PHOTO");
+    const isPdf =
+      lowerUrl.includes(".pdf") ||
+      upperType.includes("PDF");
 
     const isAudio =
-      lowerUrl.endsWith(".mp3") ||
-      lowerUrl.includes(".mp3?") ||
-      lowerUrl.includes(".m4a") ||
-      lowerUrl.includes("audio") ||
-      upperType.includes("MP3") ||
-      upperType.includes("AUDIO");
+      !isPdf &&
+      (lowerUrl.endsWith(".mp3") ||
+        lowerUrl.includes(".mp3?") ||
+        lowerUrl.includes(".m4a") ||
+        lowerUrl.includes(".wav") ||
+        lowerUrl.includes(".flac") ||
+        lowerUrl.includes(".aac") ||
+        lowerUrl.includes(".ogg") ||
+        lowerUrl.includes(".opus") ||
+        lowerUrl.includes("audio") ||
+        upperType.includes("MP3") ||
+        upperType.includes("WAV") ||
+        upperType.includes("AUDIO"));
+
+    const isImage =
+      !isPdf &&
+      !isAudio &&
+      (lowerUrl.includes(".jpg") ||
+        lowerUrl.includes(".jpeg") ||
+        lowerUrl.includes(".png") ||
+        lowerUrl.includes(".webp") ||
+        lowerUrl.includes(".gif") ||
+        /\.(jpg|jpeg|png|webp|gif)/i.test(lowerUrl) ||
+        upperType.includes("IMAGE") ||
+        upperType.includes("GIF") ||
+        upperType.includes("PHOTO"));
 
     const isVideo =
       !isImage &&
       !isAudio &&
+      !isPdf &&
       (lowerUrl.includes(".mp4") ||
         lowerUrl.includes(".m3u8") ||
         lowerUrl.includes("video") ||
@@ -100,14 +117,34 @@ export function renderMediaSlides(container, items, resultThumbnail) {
         slide.appendChild(playerContainer);
       }
     } else if (isAudio) {
-      if (isDataSaver && !isLocal) {
-        const placeholder = document.createElement("div");
-        placeholder.className = "data-saver-placeholder";
-        placeholder.style.cursor = "pointer";
-        placeholder.innerHTML = `<p>${translations[currentLang]["label-datasaver"]}</p>`;
-        placeholder.onclick = () => {
-          slide.removeChild(placeholder);
+      const thumbSrc = dl.thumbnail || resultThumbnail || "";
+      if (thumbSrc) {
+        if (isDataSaver && !isLocal) {
+          const placeholder = document.createElement("div");
+          placeholder.className = "data-saver-placeholder";
+          placeholder.style.cursor = "pointer";
+          placeholder.innerHTML = `<p>${translations[currentLang]["label-datasaver"]}</p>`;
+          placeholder.onclick = () => {
+            slide.removeChild(placeholder);
+            const img = document.createElement("img");
+            img.className = "audio-artwork-img";
+            img.style.width = "100%";
+            img.style.maxHeight = "300px";
+            img.style.objectFit = "cover";
+            img.style.borderRadius = "8px";
+            img.style.marginBottom = "15px";
+
+            setupImageLoading(
+              img,
+              thumbSrc,
+              resultThumbnail,
+            );
+            slide.appendChild(img);
+          };
+          slide.appendChild(placeholder);
+        } else {
           const img = document.createElement("img");
+          img.className = "audio-artwork-img";
           img.style.width = "100%";
           img.style.maxHeight = "300px";
           img.style.objectFit = "cover";
@@ -116,26 +153,30 @@ export function renderMediaSlides(container, items, resultThumbnail) {
 
           setupImageLoading(
             img,
-            dl.thumbnail || resultThumbnail || "",
+            thumbSrc,
             resultThumbnail,
           );
           slide.appendChild(img);
-        };
-        slide.appendChild(placeholder);
+        }
       } else {
-        const img = document.createElement("img");
-        img.style.width = "100%";
-        img.style.maxHeight = "300px";
-        img.style.objectFit = "cover";
-        img.style.borderRadius = "8px";
-        img.style.marginBottom = "15px";
-
-        setupImageLoading(
-          img,
-          dl.thumbnail || resultThumbnail || "",
-          resultThumbnail,
-        );
-        slide.appendChild(img);
+        const audioPlaceholder = document.createElement("div");
+        audioPlaceholder.className = "mori-player-audio-placeholder";
+        audioPlaceholder.style.width = "100%";
+        audioPlaceholder.style.height = "160px";
+        audioPlaceholder.style.display = "flex";
+        audioPlaceholder.style.justifyContent = "center";
+        audioPlaceholder.style.alignItems = "center";
+        audioPlaceholder.style.background = "var(--surface, rgba(0,0,0,0.03))";
+        audioPlaceholder.style.borderRadius = "12px";
+        audioPlaceholder.style.marginBottom = "14px";
+        audioPlaceholder.innerHTML = `
+          <div style="width:64px;height:64px;border-radius:50%;background:rgba(217,119,138,0.12);display:flex;align-items:center;justify-content:center;color:#d9778a;">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor">
+              <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+            </svg>
+          </div>
+        `;
+        slide.appendChild(audioPlaceholder);
       }
 
       const audio = document.createElement("audio");
@@ -145,11 +186,13 @@ export function renderMediaSlides(container, items, resultThumbnail) {
       const loopSetting = localStorage.getItem("mori_loop") !== "false";
       audio.autoplay = false;
       audio.loop = loopSetting;
-
-      const tauriInvoke =
-        window.__TAURI__?.core?.invoke ||
-        window.__TAURI_INTERNALS__?.invoke ||
-        window.__TAURI__?.invoke;
+      if (loopSetting) audio.setAttribute("loop", "");
+      audio.addEventListener("ended", () => {
+        if (localStorage.getItem("mori_loop") !== "false") {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        }
+      });
 
       let cleanPath = dl.rawUri || dl.rawPath || dl.url || "";
       if (cleanPath.includes("_capacitor_file_")) {
@@ -160,48 +203,11 @@ export function renderMediaSlides(container, items, resultThumbnail) {
       if (cleanPath.startsWith("file://")) {
         cleanPath = cleanPath.replace(/^file:\/\//, "");
       }
+      try {
+        cleanPath = decodeURIComponent(cleanPath);
+      } catch (_) {}
 
-      if (tauriInvoke && isLocal) {
-        const mime = cleanPath.toLowerCase().endsWith(".m4a")
-          ? "audio/mp4"
-          : "audio/mpeg";
-        tauriInvoke("tauri_read_file_bytes", { path: cleanPath })
-          .then((bytes) => {
-            if (audio._isStopped || !audio.isConnected) return;
-            if (bytes && bytes.length > 0) {
-              const blob = new Blob([new Uint8Array(bytes)], { type: mime });
-              const blobUrl = URL.createObjectURL(blob);
-              audio.src = blobUrl;
-              audio.load();
-              if (autoPlaySetting && (index === 0 || slide.classList.contains("active"))) {
-                audio.play().catch(() => {});
-              }
-            } else if (dl.remoteUrl && navigator.onLine) {
-              audio.src = dl.remoteUrl;
-              audio.load();
-              if (autoPlaySetting && (index === 0 || slide.classList.contains("active"))) {
-                audio.play().catch(() => {});
-              }
-            } else {
-              audio.style.display = "none";
-            }
-          })
-          .catch((e) => {
-            if (audio._isStopped || !audio.isConnected) return;
-            console.warn("Tauri audio read error:", e);
-            if (dl.remoteUrl && navigator.onLine) {
-              audio.src = dl.remoteUrl;
-              audio.load();
-              if (autoPlaySetting && (index === 0 || slide.classList.contains("active"))) {
-                audio.play().catch(() => {});
-              }
-            } else {
-              audio.style.display = "none";
-            }
-          });
-      } else {
-        audio.src = dl.url;
-      }
+      audio.src = dl.url;
 
       let audioRetried = false;
       let audioRemoteRetried = false;
@@ -269,10 +275,29 @@ export function renderMediaSlides(container, items, resultThumbnail) {
               for (let i = 0; i < byteChars.length; i++) {
                 byteArr[i] = byteChars.charCodeAt(i);
               }
-              const blob = new Blob([byteArr], { type: "audio/mp3" });
+              const rawTarget = dl.rawPath || cleanPath || "";
+              const ext = rawTarget.split(".").pop().toLowerCase();
+              const mimeMap = {
+                wav: "audio/wav",
+                mp3: "audio/mpeg",
+                m4a: "audio/mp4",
+                aac: "audio/aac",
+                flac: "audio/flac",
+                ogg: "audio/ogg",
+                opus: "audio/opus",
+                weba: "audio/webm",
+              };
+              const audioMime = mimeMap[ext] || "audio/mpeg";
+              const blob = new Blob([byteArr], { type: audioMime });
               audio.src = URL.createObjectURL(blob);
               audio.load();
-              if (autoPlaySetting && (index === 0 || slide.classList.contains("active"))) {
+              slide.dispatchEvent(
+                new CustomEvent("mori_media_loaded", { bubbles: true }),
+              );
+              if (
+                autoPlaySetting &&
+                (index === 0 || slide.classList.contains("active"))
+              ) {
                 audio.play().catch(() => {});
               }
               return;
@@ -283,6 +308,7 @@ export function renderMediaSlides(container, items, resultThumbnail) {
         }
 
         if (
+          !isLocal &&
           !audioRemoteRetried &&
           dl.remoteUrl &&
           audio.src !== dl.remoteUrl &&
@@ -296,9 +322,29 @@ export function renderMediaSlides(container, items, resultThumbnail) {
         }
 
         audio.style.display = "none";
+        slide.dispatchEvent(
+          new CustomEvent("mori_media_load_error", { bubbles: true }),
+        );
       };
 
       slide.appendChild(audio);
+    } else if (isPdf) {
+      const pdfBox = document.createElement("div");
+      pdfBox.className = "pdf-slide-preview";
+      pdfBox.style.display = "flex";
+      pdfBox.style.flexDirection = "column";
+      pdfBox.style.alignItems = "center";
+      pdfBox.style.justifyContent = "center";
+      pdfBox.style.padding = "48px 16px";
+      pdfBox.style.textAlign = "center";
+      pdfBox.innerHTML = `
+        <svg viewBox="0 0 24 24" width="56" height="56" fill="var(--color-danger, #ef4444)" style="margin-bottom:12px">
+          <path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z"/>
+        </svg>
+        <h4 style="margin:0 0 6px 0; font-size:15px; font-weight:600; word-break:break-all;">${escapeHtml(dl.title || "PDF Document")}</h4>
+        <span style="font-size:12px; opacity:0.7;">PDF Document</span>
+      `;
+      slide.appendChild(pdfBox);
     } else {
       if (isDataSaver && !isLocal) {
         const placeholder = document.createElement("div");
@@ -308,11 +354,11 @@ export function renderMediaSlides(container, items, resultThumbnail) {
       } else {
         const img = document.createElement("img");
         const imageSrc =
+          (typeof dl.url === "string" && dl.url ? dl.url : "") ||
           dl.thumbnail ||
-          (typeof dl.url === "string" ? dl.url : "") ||
           resultThumbnail ||
           "";
-        setupImageLoading(img, imageSrc, resultThumbnail);
+        setupImageLoading(img, imageSrc, dl.thumbnail || resultThumbnail);
         slide.appendChild(img);
       }
     }
@@ -454,6 +500,12 @@ export function setupImageLoading(img, src, resultThumbnail) {
         targetUrl.includes("snapsave")
       )
         referer = "https://snapsave.app/";
+      if (
+        targetUrl.includes("pixiv") ||
+        targetUrl.includes("pximg") ||
+        targetUrl.includes("pixiv.re")
+      )
+        referer = "https://www.pixiv.net/";
 
       if (CapacitorHttp) {
         CapacitorHttp.get({
@@ -497,7 +549,10 @@ export function updateSliderUI() {
     const playerContainer = slide.querySelector(".mori-player-container");
     if (index === currentSlideIndex) {
       slide.classList.add("active");
-      if (playerContainer && typeof playerContainer._tryAutoPlay === "function") {
+      if (
+        playerContainer &&
+        typeof playerContainer._tryAutoPlay === "function"
+      ) {
         playerContainer._tryAutoPlay();
       } else if (media) {
         media.loop = localStorage.getItem("mori_loop") !== "false";
@@ -508,11 +563,15 @@ export function updateSliderUI() {
               playPromise.catch((err) => {
                 if (
                   err &&
-                  (err.name === "NotAllowedError" || err.name === "AbortError") &&
+                  (err.name === "NotAllowedError" ||
+                    err.name === "AbortError") &&
                   !media.muted &&
                   media.tagName === "VIDEO"
                 ) {
-                  console.warn("Unmuted autoplay restricted, attempting muted:", err);
+                  console.warn(
+                    "Unmuted autoplay restricted, attempting muted:",
+                    err,
+                  );
                   media.muted = true;
                   const pc = media.closest(".mori-player-container");
                   if (pc) {
@@ -697,6 +756,7 @@ export function renderResult(result, originalUrl) {
       type.includes("PAGE") ||
       type.includes("IMAGE") ||
       type.includes("PHOTO") ||
+      type.includes("SLIDE") ||
       url.match(/\.(jpg|jpeg|png|webp)/);
     const isVideo =
       type.includes("VIDEO") ||
@@ -708,30 +768,6 @@ export function renderResult(result, originalUrl) {
 
   const isGallery = !isSinglePreview && imageItems.length >= 2;
 
-  if (isGallery) {
-    const pdfBtn = document.createElement("button");
-    pdfBtn.className = "pdf-btn";
-    const label =
-      imageItems.length === sliderItems.length
-        ? translations[currentLang]["pdf-btn-gallery"]
-        : translations[currentLang]["pdf-btn-images"];
-    const infoText =
-      imageItems.length === sliderItems.length
-        ? `${imageItems.length} ${translations[currentLang]["pdf-pages"]}`
-        : `${imageItems.length} ${translations[currentLang]["pdf-images-detected"]}`;
-
-    pdfBtn.innerHTML = `
-      <div class="option-info">
-        <span class="option-type">${label}</span>
-        <span class="option-size">${infoText}</span>
-      </div>
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="20" height="20" fill="currentColor">
-        <path d="M13.156 9.211c-.213-.21-.686-.321-1.406-.331a11.754 11.754 0 0 0-1.69.124c-.276-.159-.561-.333-.784-.542-.601-.561-1.103-1.34-1.415-2.197.02-.08.038-.15.054-.222 0 0 .339-1.923.249-2.573a.73.73 0 0 0-.044-.184l-.029-.076c-.092-.212-.273-.437-.556-.425l-.171-.005c-.316 0-.573.161-.64.403-.205.757.007 1.889.39 3.355l-.098.239c-.275.67-.619 1.345-.923 1.94l-.04.077c-.32.626-.61 1.157-.873 1.607l-.271.144c-.02.01-.485.257-.594.323-.926.553-1.539 1.18-1.641 1.678-.032.159-.008.362.156.456l.263.132a.792.792 0 0 0 .357.086c.659 0 1.425-.821 2.48-2.662a24.79 24.79 0 0 1 3.819-.908c.926.521 2.065.883 2.783.883.128 0 .238-.012.327-.036a.558.558 0 0 0 .325-.222c.139-.21.168-.499.13-.795a.531.531 0 0 0-.157-.271zM3.307 12.72c.12-.329.596-.979 1.3-1.556.044-.036.153-.138.253-.233-.736 1.174-1.229 1.642-1.553 1.788zm4.169-9.6c.212 0 .333.534.343 1.035s-.107.853-.252 1.113c-.12-.385-.179-.992-.179-1.389 0 0-.009-.759.088-.759zM6.232 9.961c.148-.264.301-.543.458-.839.383-.724.624-1.29.804-1.755a5.813 5.813 0 0 0 1.328 1.649c.065.055.135.111.207.166-1.066.211-1.987.467-2.798.779zm6.72-.06c-.065.041-.251.064-.37.064-.386 0-.864-.176-1.533-.464.257-.019.493-.029.705-.029.387 0 .502-.002.88.095s.383.293.318.333z"/><path d="M14.341 3.579c-.347-.473-.831-1.027-1.362-1.558S11.894 1.006 11.421.659C10.615.068 10.224 0 10 0H2.25C1.561 0 1 .561 1 1.25v13.5c0 .689.561 1.25 1.25 1.25h11.5c.689 0 1.25-.561 1.25-1.25V5c0-.224-.068-.615-.659-1.421zm-2.07-.85c.48.48.856.912 1.134 1.271h-2.406V1.595c.359.278.792.654 1.271 1.134zM14 14.75c0 .136-.114.25-.25.25H2.25a.253.253 0 0 1-.25-.25V1.25c0-.135.115-.25.25-.25H10v3.5a.5.5 0 0 0 .5.5H14v9.75z"/></svg>
-    `;
-    pdfBtn.onclick = () => exportGalleryToPdf(result.title, imageItems);
-    downloadList.appendChild(pdfBtn);
-  }
-
   let cleanTitleText = (
     result.title || translations[currentLang]["label-content"]
   )
@@ -739,6 +775,26 @@ export function renderResult(result, originalUrl) {
     .replace(/\s{2,}/g, " ")
     .trim();
   if (resultTitle) resultTitle.textContent = truncate(cleanTitleText, 80);
+
+  const copyCaptionBtn = document.getElementById("copyCaptionBtn");
+  if (copyCaptionBtn) {
+    const rawCaption = (result.title || "").trim();
+    if (rawCaption) {
+      copyCaptionBtn.classList.remove("hidden");
+      copyCaptionBtn.onclick = async (e) => {
+        e.stopPropagation();
+        await copyToClipboard(rawCaption);
+        copyCaptionBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>`;
+        copyCaptionBtn.classList.add("copied");
+        setTimeout(() => {
+          copyCaptionBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>`;
+          copyCaptionBtn.classList.remove("copied");
+        }, 1500);
+      };
+    } else {
+      copyCaptionBtn.classList.add("hidden");
+    }
+  }
 
   if (downloadList) {
     const isPlaylistOrAlbum =
@@ -752,27 +808,51 @@ export function renderResult(result, originalUrl) {
 
     const isMultiTrackContent = isPlaylistOrAlbum || hasTrackNumbers;
 
+    const photoDownloads = (result.downloads || []).filter((d) => {
+      const t = (d.type || "").toUpperCase();
+      const u = (d.url || "").toLowerCase();
+      return (
+        t.includes("PHOTO") ||
+        t.includes("IMAGE") ||
+        t.includes("SLIDE") ||
+        t.includes("PAGE") ||
+        /\.(jpg|jpeg|png|webp)/i.test(u)
+      );
+    });
+    const isMultiPhoto = photoDownloads.length > 1;
+
     let failedIndices = [];
     let allBtn = null;
     let titleText = "";
     let countText = "";
 
-    if (
-      isMultiTrackContent &&
+    const isMultiItem =
+      (isMultiTrackContent || isMultiPhoto) &&
       result.downloads &&
-      result.downloads.length >= 2
-    ) {
+      result.downloads.length >= 2;
+
+    if (isMultiItem) {
       allBtn = document.createElement("button");
       allBtn.className = "dl-item dl-all-btn";
 
-      titleText =
-        translations[currentLang]["btn-download-all-title"] || "Download All";
-      const rawCountText =
-        translations[currentLang]["label-items-count"] || "${count} Items";
-      countText = rawCountText.replace(
-        "${count}",
-        result.downloads.length,
-      );
+      if (isMultiPhoto && !isMultiTrackContent) {
+        titleText =
+          translations[currentLang]["btn-download-all-photos"] ||
+          translations[currentLang]["batch-photo-all"] ||
+          translations[currentLang]["btn-download-all-title"] ||
+          "Download All Photos";
+        const rawPhotoCount =
+          translations[currentLang]["label-photos-count"] ||
+          translations[currentLang]["label-items-count"] ||
+          "${count} Photos";
+        countText = rawPhotoCount.replace("${count}", result.downloads.length);
+      } else {
+        titleText =
+          translations[currentLang]["btn-download-all-title"] || "Download All";
+        const rawCountText =
+          translations[currentLang]["label-items-count"] || "${count} Items";
+        countText = rawCountText.replace("${count}", result.downloads.length);
+      }
 
       allBtn.innerHTML = `
         <div class="dl-all-left">
@@ -800,10 +880,6 @@ export function renderResult(result, originalUrl) {
         window._moriDownloadCancelled = false;
         window._moriPlaylistDownloading = true;
         allBtn.disabled = false; // keep enabled to act as Cancel
-
-        // Clean up any lingering download progress toast before playlist begins
-        const existingToasts = document.querySelectorAll(".download-progress-toast");
-        existingToasts.forEach((el) => el.remove());
 
         // Keep screen awake throughout playlist download
         await requestWakeLock(true);
@@ -840,88 +916,111 @@ export function renderResult(result, originalUrl) {
           } catch (_) {}
         }
 
+        const concurrentSetting =
+          parseInt(localStorage.getItem("mori_concurrent") || "1", 10) || 1;
+        // Honor full concurrent limit up to 5 without capping audio/playlist to 3
+        const concurrentLimit = Math.max(1, Math.min(5, concurrentSetting));
+
+        let completedCount = 0;
+
         try {
-          for (let step = 0; step < indicesToProcess.length; step++) {
+          for (
+            let step = 0;
+            step < indicesToProcess.length;
+            step += concurrentLimit
+          ) {
             if (playlistCancelled) break;
 
-            const i = indicesToProcess[step];
-            const item = result.downloads[i];
-            const currNum = step + 1;
+            const chunk = indicesToProcess.slice(step, step + concurrentLimit);
+            let hasChunkError = false;
 
-            if (titleSpan) {
-              titleSpan.textContent = `${progressStr} ${currNum}/${indicesToProcess.length}`;
-            }
+            await Promise.all(
+              chunk.map(async (i) => {
+                if (playlistCancelled) return;
 
-            // Target item button in UI if available
-            const itemBtns = downloadList.querySelectorAll(
-              ".dl-item:not(.dl-all-btn)",
-            );
-            const targetBtn = itemBtns[i] || null;
-
-            const cleanLabel = (item.type || "")
-              .replace(/\s*\[(MP3|MP4|JPG|PNG|WEBP)\]/gi, "")
-              .trim();
-
-            if (window.MoriMainBridge?.startDownloadService) {
-              try {
-                window.MoriMainBridge.startDownloadService(
-                  `Downloading (${currNum}/${indicesToProcess.length}): ${cleanLabel || result.title}`,
+                const item = result.downloads[i];
+                const itemBtns = downloadList.querySelectorAll(
+                  ".dl-item:not(.dl-all-btn)",
                 );
-              } catch (_) {}
-            }
+                const targetBtn = itemBtns[i] || null;
 
-            let dlResult = null;
-            try {
-              dlResult = await startNativeDownload(
-                item.url,
-                item.type,
-                result.title,
-                targetBtn,
-                result.sourceUrl || originalUrl,
-                false, // don't reset cancel flag between tracks
-              );
-            } catch (err) {
-              console.error("Batch download track error:", err);
-              dlResult = { success: false, error: err?.message };
-            }
+                const cleanLabel = (item.type || "")
+                  .replace(/\s*\[(MP3|MP4|JPG|PNG|WEBP)\]/gi, "")
+                  .trim();
+
+                let dlResult = null;
+                try {
+                  let baseTitle = (result.title || "").trim() || "Media";
+                  let trackTitle = baseTitle;
+                  const isTrack = /^\d+\.\s+/.test(cleanLabel);
+                  if (isTrack) {
+                    trackTitle = cleanLabel.replace(/^\d+\.\s+/, "");
+                  } else if (isMultiPhoto && photoDownloads.includes(item)) {
+                    trackTitle = `${baseTitle}_${photoDownloads.indexOf(item) + 1}`;
+                  } else if (isMultiPhoto) {
+                    trackTitle = `${baseTitle}_${cleanLabel || (i + 1)}`;
+                  }
+                  dlResult = await startNativeDownload(
+                    item.url,
+                    item.type,
+                    trackTitle,
+                    targetBtn,
+                    result.sourceUrl || originalUrl,
+                    false, // don't reset cancel flag between tracks
+                    { headers: item.headers },
+                  );
+                } catch (err) {
+                  console.error("Download track error:", err);
+                  dlResult = { success: false, error: err?.message };
+                }
+
+                completedCount++;
+                if (titleSpan) {
+                  titleSpan.textContent = `${progressStr} ${completedCount}/${indicesToProcess.length}`;
+                }
+
+                if (window.MoriMainBridge?.startDownloadService) {
+                  try {
+                    window.MoriMainBridge.startDownloadService(
+                      `Downloading (${completedCount}/${indicesToProcess.length}): ${cleanLabel || result.title}`,
+                    );
+                  } catch (_) {}
+                }
+
+                if (dlResult && dlResult.success) {
+                  if (targetBtn) {
+                    const b = targetBtn.querySelector(".dl-badge");
+                    if (b) {
+                      b.textContent = t("status-saved");
+                      b.style.backgroundColor = "";
+                      b.style.color = "";
+                    }
+                  }
+                } else if (!playlistCancelled) {
+                  hasChunkError = true;
+                  currentFailedIndices.push(i);
+                  if (targetBtn) {
+                    const b = targetBtn.querySelector(".dl-badge");
+                    if (b) {
+                      b.textContent = t("status-failed");
+                      b.style.backgroundColor = "var(--color-danger, #ef4444)";
+                      b.style.color = "#ffffff";
+                    }
+                  }
+                }
+              }),
+            );
 
             if (playlistCancelled) break;
 
-            if (dlResult && dlResult.success) {
-              if (targetBtn) {
-                const b = targetBtn.querySelector(".dl-badge");
-                if (b) {
-                  b.textContent = t("status-saved");
-                  b.style.backgroundColor = "";
-                  b.style.color = "";
-                }
-              }
-            } else {
-              currentFailedIndices.push(i);
-              if (targetBtn) {
-                const b = targetBtn.querySelector(".dl-badge");
-                if (b) {
-                  b.textContent = t("status-failed");
-                  b.style.backgroundColor = "var(--color-danger, #ef4444)";
-                  b.style.color = "#ffffff";
-                }
-              }
+            if (step + concurrentLimit < indicesToProcess.length) {
+              const delayMs = isMultiPhoto ? 300 : hasChunkError ? 2000 : 1000;
+              await new Promise((r) => setTimeout(r, delayMs));
             }
-
-            if (playlistCancelled) break;
-
-            // Smart delay between tracks: 1200ms normal, 2500ms on error to prevent rate limiting
-            const delayMs = dlResult && dlResult.success ? 1200 : 2500;
-            await new Promise((r) => setTimeout(r, delayMs));
           }
         } finally {
           window._moriPlaylistDownloading = false;
           releaseWakeLock();
-          // Clean up any uncompleted progress toast so nothing is left stuck on screen
-          const lingeringToasts = document.querySelectorAll(
-            ".download-progress-toast:not(.completed)",
-          );
-          lingeringToasts.forEach((el) => el.remove());
 
           if (window.MoriMainBridge?.stopDownloadService) {
             try {
@@ -1008,6 +1107,40 @@ export function renderResult(result, originalUrl) {
       downloadList.appendChild(allBtn);
     }
 
+    if (isGallery) {
+      const pdfBtn = document.createElement("button");
+      pdfBtn.className = "pdf-btn";
+      const label =
+        imageItems.length === sliderItems.length
+          ? translations[currentLang]["pdf-btn-gallery"]
+          : translations[currentLang]["pdf-btn-images"];
+      const rawPageCount =
+        translations[currentLang]["label-pages-count"] ||
+        `${imageItems.length} ${translations[currentLang]["pdf-pages"]}`;
+      const infoText =
+        imageItems.length === sliderItems.length
+          ? rawPageCount.replace("${count}", imageItems.length)
+          : `${imageItems.length} ${translations[currentLang]["pdf-images-detected"]}`;
+
+      pdfBtn.innerHTML = `
+        <div class="option-info">
+          <span class="option-type">${escapeHtml(label)}</span>
+          <span class="option-size">${escapeHtml(infoText)}</span>
+        </div>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="20" height="20" fill="currentColor">
+          <path d="M13.156 9.211c-.213-.21-.686-.321-1.406-.331a11.754 11.754 0 0 0-1.69.124c-.276-.159-.561-.333-.784-.542-.601-.561-1.103-1.34-1.415-2.197.02-.08.038-.15.054-.222 0 0 .339-1.923.249-2.573a.73.73 0 0 0-.044-.184l-.029-.076c-.092-.212-.273-.437-.556-.425l-.171-.005c-.316 0-.573.161-.64.403-.205.757.007 1.889.39 3.355l-.098.239c-.275.67-.619 1.345-.923 1.94l-.04.077c-.32.626-.61 1.157-.873 1.607l-.271.144c-.02.01-.485.257-.594.323-.926.553-1.539 1.18-1.641 1.678-.032.159-.008.362.156.456l.263.132a.792.792 0 0 0 .357.086c.659 0 1.425-.821 2.48-2.662a24.79 24.79 0 0 1 3.819-.908c.926.521 2.065.883 2.783.883.128 0 .238-.012.327-.036a.558.558 0 0 0 .325-.222c.139-.21.168-.499.13-.795a.531.531 0 0 0-.157-.271zM3.307 12.72c.12-.329.596-.979 1.3-1.556.044-.036.153-.138.253-.233-.736 1.174-1.229 1.642-1.553 1.788zm4.169-9.6c.212 0 .333.534.343 1.035s-.107.853-.252 1.113c-.12-.385-.179-.992-.179-1.389 0 0-.009-.759.088-.759zM6.232 9.961c.148-.264.301-.543.458-.839.383-.724.624-1.29.804-1.755a5.813 5.813 0 0 0 1.328 1.649c.065.055.135.111.207.166-1.066.211-1.987.467-2.798.779zm6.72-.06c-.065.041-.251.064-.37.064-.386 0-.864-.176-1.533-.464.257-.019.493-.029.705-.029.387 0 .502-.002.88.095s.383.293.318.333z"/><path d="M14.341 3.579c-.347-.473-.831-1.027-1.362-1.558S11.894 1.006 11.421.659C10.615.068 10.224 0 10 0H2.25C1.561 0 1 .561 1 1.25v13.5c0 .689.561 1.25 1.25 1.25h11.5c.689 0 1.25-.561 1.25-1.25V5c0-.224-.068-.615-.659-1.421zm-2.07-.85c.48.48.856.912 1.134 1.271h-2.406V1.595c.359.278.792.654 1.271 1.134zM14 14.75c0 .136-.114.25-.25.25H2.25a.253.253 0 0 1-.25-.25V1.25c0-.135.115-.25.25-.25H10v3.5a.5.5 0 0 0 .5.5H14v9.75z"/>
+        </svg>
+      `;
+      pdfBtn.onclick = () =>
+        exportGalleryToPdf(
+          result.title,
+          imageItems,
+          result.sourceUrl || originalUrl,
+          result.thumbnail,
+        );
+      downloadList.appendChild(pdfBtn);
+    }
+
     result.downloads.forEach((dl, index) => {
       const btn = document.createElement("button");
       btn.className = "dl-item";
@@ -1027,12 +1160,20 @@ export function renderResult(result, originalUrl) {
       }
 
       btn.addEventListener("click", async (e) => {
+        let itemTitle = result.title;
+        if (isTrackItem) {
+          itemTitle = cleanType.replace(/^\d+\.\s+/, "");
+        } else if (isMultiPhoto && photoDownloads.includes(dl)) {
+          itemTitle = `${result.title}_${photoDownloads.indexOf(dl) + 1}`;
+        }
         const res = await startNativeDownload(
           dl.url,
           dl.type,
-          result.title,
+          itemTitle,
           e.currentTarget,
           result.sourceUrl || originalUrl,
+          true,
+          { headers: dl.headers },
         );
         if (res && res.success && failedIndices.includes(index)) {
           failedIndices = failedIndices.filter((idx) => idx !== index);
@@ -1069,10 +1210,16 @@ export function renderResult(result, originalUrl) {
 
   return { slideData, currentSlideIndex };
 }
-export async function exportGalleryToPdf(title, items) {
-  try {
-    showToast(translations[currentLang]["pdf-toast-starting"]);
+export async function exportGalleryToPdf(
+  title,
+  items,
+  sourceUrl = null,
+  thumbnail = null,
+) {
+  const pdfDlId = `pdf_${Date.now()}`;
+  let pdfCancelled = false;
 
+  try {
     // Acquire Wake Lock & Start Native Foreground Service for background protection
     if (typeof requestWakeLock === "function") requestWakeLock();
     if (window.MoriMainBridge?.startDownloadService) {
@@ -1081,6 +1228,17 @@ export async function exportGalleryToPdf(title, items) {
       } catch (e) {}
     }
 
+    downloadBubble.addDownload({
+      id: pdfDlId,
+      title: `${(title || "Gallery").replace(/[^\w\s]/gi, "").trim()} (PDF)`,
+      platform: "PDF",
+      type: `${items.length} ${translations[currentLang]["pdf-pages"] || "Pages"}`,
+      onCancel: () => {
+        pdfCancelled = true;
+      },
+    });
+
+    await ensurePdfLib();
     const { PDFDocument } = window.PDFLib;
     const pdfDoc = await PDFDocument.create();
 
@@ -1089,6 +1247,7 @@ export async function exportGalleryToPdf(title, items) {
     let processedCount = 0;
 
     for (let i = 0; i < items.length; i += chunkSize) {
+      if (pdfCancelled) break;
       const chunk = items.slice(i, i + chunkSize);
       const downloadPromises = chunk.map((item) => {
         let referer = "https://www.google.com/";
@@ -1103,11 +1262,6 @@ export async function exportGalleryToPdf(title, items) {
         if (item.url.includes("pixiv.net") || item.url.includes("pximg.net"))
           referer = "https://www.pixiv.net/";
 
-        const tauriInvoke =
-          window.__TAURI__?.core?.invoke ||
-          window.__TAURI_INTERNALS__?.invoke ||
-          window.__TAURI__?.invoke;
-
         if (CapacitorHttp) {
           return CapacitorHttp.get({
             url: item.url,
@@ -1116,19 +1270,6 @@ export async function exportGalleryToPdf(title, items) {
             readTimeout: 60000,
             headers: { Referer: referer, "User-Agent": CHROME_UA },
           }).catch((err) => ({ status: 0, error: err }));
-        } else if (tauriInvoke) {
-          return tauriInvoke("tauri_fetch_bytes", {
-            url: item.url,
-            headers: { Referer: referer, "User-Agent": CHROME_UA },
-          })
-            .then((bytes) => {
-              if (bytes && bytes.length > 0) {
-                const arr = new Uint8Array(bytes);
-                return { status: 200, data: arr.buffer };
-              }
-              throw new Error("Empty image bytes");
-            })
-            .catch((err) => ({ status: 0, error: err }));
         } else {
           return fetch(item.url, { headers: { Referer: referer } })
             .then((res) => res.arrayBuffer())
@@ -1243,29 +1384,40 @@ export async function exportGalleryToPdf(title, items) {
           const page = pdfDoc.addPage([width, height]);
           page.drawImage(image, { x: 0, y: 0, width, height });
           processedCount++;
-
-          if (processedCount % 5 === 0 || processedCount === items.length) {
-            let msg = translations[currentLang]["pdf-toast-processing"]
-              .replace("${count}", processedCount)
-              .replace("${total}", items.length);
-            showToast(msg);
-          }
+          downloadBubble.updateProgress(
+            pdfDlId,
+            Math.round((processedCount / items.length) * 100),
+            `${processedCount}/${items.length} ${translations[currentLang]["pdf-pages"] || "pages"}`,
+          );
         } catch (e) {
           console.error(`Page ${itemIndex + 1} failed:`, e);
         }
       }
     }
 
+    if (pdfCancelled) {
+      downloadBubble.cancelDownload(pdfDlId);
+      showToast(
+        translations[currentLang]["toast-download-cancelled"] ||
+          "Download cancelled",
+      );
+      return;
+    }
+
     if (processedCount === 0)
       throw new Error(translations[currentLang]["pdf-error-no-images"]);
 
-    showToast(translations[currentLang]["pdf-toast-finalizing"]);
     const pdfBytes = await pdfDoc.save();
 
     const fileName = `${(title || "Gallery").replace(/[^\w\s]/gi, "").trim()}_${Date.now()}.pdf`;
 
     // Dynamic folder structure for PDF exports
-    let pdfSubfolder = localStorage.getItem("mori_download_path") || "Mori";
+    let pdfSubfolder = (
+      localStorage.getItem("mori_download_path") || "Download/Mori"
+    ).trim();
+    if (pdfSubfolder === "Mori") {
+      pdfSubfolder = "Download/Mori";
+    }
     if (localStorage.getItem("mori_auto_folder") !== "false") {
       const firstUrl = (items[0]?.url || "").toLowerCase();
       let platformFolder = "Other";
@@ -1296,8 +1448,8 @@ export async function exportGalleryToPdf(title, items) {
         platformFolder = "TikTok";
       else if (
         firstUrl.includes("twitter") ||
-        firstUrl.includes("x.com") ||
-        firstUrl.includes("t.co")
+        /(?:^|[/.])x\.com(?:[/?#:]|$)/i.test(firstUrl) ||
+        /(?:^|[/.])t\.co(?:[/?#:]|$)/i.test(firstUrl)
       )
         platformFolder = "Twitter";
       else if (
@@ -1317,15 +1469,30 @@ export async function exportGalleryToPdf(title, items) {
         firstUrl.includes("bili.im")
       )
         platformFolder = "Bilibili";
+      else if (firstUrl.includes("reddit") || firstUrl.includes("redd.it"))
+        platformFolder = "Reddit";
+      else if (
+        firstUrl.includes("terabox") ||
+        firstUrl.includes("1024tera") ||
+        firstUrl.includes("nephobox") ||
+        firstUrl.includes("4funbox") ||
+        firstUrl.includes("mirrobox") ||
+        firstUrl.includes("momerybox") ||
+        firstUrl.includes("tibibox")
+      )
+        platformFolder = "TeraBox";
 
       pdfSubfolder = `${pdfSubfolder}/${platformFolder}`;
     }
 
-    const targetPdfPath = `Download/${pdfSubfolder}/${fileName}`;
+    // ponytail: cegah duplikasi Download/ jika path sudah memiliki prefix
+    const cleanSub = pdfSubfolder.replace(/^\/+/, "");
+    const targetFolder = cleanSub.toLowerCase().startsWith("download")
+      ? cleanSub
+      : `Download/${cleanSub}`;
+    const targetPdfPath = `${targetFolder}/${fileName}`;
 
     if (window.Capacitor?.isNativePlatform?.()) {
-      showToast(translations[currentLang]["pdf-toast-saving"]);
-
       const blob = new Blob([pdfBytes], { type: "application/pdf" });
       const reader = new FileReader();
       reader.onloadend = async () => {
@@ -1338,6 +1505,27 @@ export async function exportGalleryToPdf(title, items) {
             recursive: true,
           });
           showToast(translations[currentLang]["pdf-toast-saved"]);
+          downloadBubble.completeDownload(
+            pdfDlId,
+            translations[currentLang]["status-saved"] || "Saved",
+          );
+
+          const itemUrl =
+            sourceUrl ||
+            `mori-tool://pdf-gallery/${Date.now()}/${encodeURIComponent(fileName)}`;
+          window.dispatchEvent(
+            new CustomEvent("mori_file_saved", {
+              detail: {
+                url: itemUrl,
+                sourceUrl: itemUrl,
+                path: targetPdfPath,
+                uri: targetPdfPath,
+                title: `${(title || "Gallery").replace(/[^\w\s]/gi, "").trim()} (PDF)`,
+                thumbnail: thumbnail || null,
+                type: "PDF",
+              },
+            }),
+          );
 
           if (window.MoriMainBridge?.showCompleteNotification) {
             try {
@@ -1350,51 +1538,49 @@ export async function exportGalleryToPdf(title, items) {
         } catch (fsErr) {
           console.error("FS Error:", fsErr);
           showToast(translations[currentLang]["toast-storage-error"]);
+          downloadBubble.failDownload(
+            pdfDlId,
+            fsErr?.message || "Storage error",
+          );
         }
       };
-      reader.onerror = () =>
+      reader.onerror = () => {
         showToast(translations[currentLang]["toast-memory-error"]);
+        downloadBubble.failDownload(pdfDlId, "Memory error");
+      };
       reader.readAsDataURL(blob);
     } else {
-      const tauriInvoke =
-        window.__TAURI__?.core?.invoke ||
-        window.__TAURI_INTERNALS__?.invoke ||
-        window.__TAURI__?.invoke;
+      const blob = new Blob([pdfBytes], { type: "application/pdf" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = fileName;
+      link.click();
+      showToast(translations[currentLang]["toast-pdf-downloaded"]);
+      downloadBubble.completeDownload(
+        pdfDlId,
+        translations[currentLang]["status-saved"] || "Saved",
+      );
 
-      let savedTauri = false;
-      if (tauriInvoke) {
-        try {
-          const customFolder =
-            localStorage.getItem("mori_download_path") || "Mori";
-          await tauriInvoke("tauri_save_bytes_file", {
-            bytes: Array.from(pdfBytes),
-            filename: fileName,
-            folder: customFolder,
-          });
-          savedTauri = true;
-          showToast(
-            translations[currentLang]["pdf-toast-saved"] ||
-              "PDF saved to Mori folder!",
-          );
-        } catch (e) {
-          console.warn(
-            "Tauri save PDF failed, falling back to browser download:",
-            e,
-          );
-        }
-      }
-
-      if (!savedTauri) {
-        const blob = new Blob([pdfBytes], { type: "application/pdf" });
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = fileName;
-        link.click();
-        showToast(translations[currentLang]["toast-pdf-downloaded"]);
-      }
+      const itemUrl =
+        sourceUrl ||
+        `mori-tool://pdf-gallery/${Date.now()}/${encodeURIComponent(fileName)}`;
+      window.dispatchEvent(
+        new CustomEvent("mori_file_saved", {
+          detail: {
+            url: itemUrl,
+            sourceUrl: itemUrl,
+            path: fileName,
+            uri: link.href,
+            title: `${(title || "Gallery").replace(/[^\w\s]/gi, "").trim()} (PDF)`,
+            thumbnail: thumbnail || null,
+            type: "PDF",
+          },
+        }),
+      );
     }
   } catch (err) {
     console.error("PDF Export failed", err);
+    downloadBubble.failDownload(pdfDlId, err?.message || "Failed");
     showToast(
       translations[currentLang]["label-error"] +
         ": " +

@@ -36,8 +36,10 @@ import {
   pasteBtn,
   isHistoryUnlocked,
   isSettingsUnlocked,
+  isGalleryUnlocked,
   setHistoryUnlocked,
   setSettingsUnlocked,
+  setGalleryUnlocked,
   setCurrentSlideIndex,
   slideData,
   currentSlideIndex,
@@ -49,6 +51,7 @@ import {
   guideToSettingsBtn,
   settingsMainMenu,
   settingsSubPages,
+  openExternalUrl,
 } from "./modules/core.js";
 
 // imports for side effects (settings UI, history, modals, update, intents, download)
@@ -58,9 +61,24 @@ import "./modules/modals.js";
 import "./modules/update.js";
 import "./modules/intents.js";
 import "./modules/download.js";
+import "./ui/downloadBubble.js";
 import { initBgAnimation } from "./modules/bgAnimation.js";
+import { refreshGalleryPage } from "./modules/gallery.js";
+import {
+  applyGalleryVisibility,
+  applyToolsVisibility,
+} from "./modules/settings/appearance.js";
+import {
+  initTools,
+  isInsideToolSubView,
+  closeCurrentToolSubView,
+  clearToolsTempCache,
+} from "./modules/tools/index.js";
 
 initBgAnimation();
+applyGalleryVisibility();
+applyToolsVisibility();
+initTools();
 
 // Batch Mode Toggle
 if (batchToggleBtn) {
@@ -119,6 +137,10 @@ guideToSettingsBtn?.addEventListener("click", () => {
   }
   guideOverlay?.classList.add("hidden");
   switchPage("settings");
+});
+
+document.getElementById("guideWaChannelBtn")?.addEventListener("click", () => {
+  openExternalUrl("https://whatsapp.com/channel/0029VbDXoqs6mYPSVp4UcT2A");
 });
 
 if (document.readyState === "loading") {
@@ -188,11 +210,34 @@ window.addEventListener("mori_download_started", refreshHistoryIfVisible);
 window.addEventListener("mori_download_ended", refreshHistoryIfVisible);
 window.addEventListener("mori_download_cancelled", refreshHistoryIfVisible);
 
-const pages = ["home", "history", "settings"];
+const pages = ["home", "gallery", "tools", "history", "settings"];
 
 async function switchPage(pageId) {
+  if (pageId === "gallery" && localStorage.getItem("mori_show_gallery") === "false") {
+    switchPage("home");
+    return;
+  }
+
+  if (pageId === "tools" && localStorage.getItem("mori_show_tools") === "false") {
+    switchPage("home");
+    return;
+  }
+
   const isPrivacyOn = localStorage.getItem("mori_privacy_lock") === "true";
   const lockType = localStorage.getItem("mori_lock_type") || "none";
+
+  if (pageId === "gallery" && !isGalleryUnlocked) {
+    if (isPrivacyOn && lockType !== "none") {
+      const verified = await verifyLock("label-biometric-reason", currentLang);
+      if (verified) {
+        setGalleryUnlocked(true);
+      } else {
+        return;
+      }
+    } else {
+      setGalleryUnlocked(true);
+    }
+  }
 
   if (pageId === "history" && !isHistoryUnlocked) {
     if (isPrivacyOn && lockType !== "none") {
@@ -262,9 +307,28 @@ async function switchPage(pageId) {
     } else {
       renderHistory(onHistoryItemClick, onHistoryDeleteClick);
     }
-    setTimeout(refreshAllVideoThumbnails, 3000);
+  }
+
+  if (pageId === "gallery") {
+    refreshGalleryPage();
+  }
+
+  if (pageId === "tools") {
+    if (!isInsideToolSubView()) {
+      closeCurrentToolSubView();
+    }
+  } else if (localStorage.getItem("mori_tools_auto_clean") !== "false") {
+    clearToolsTempCache();
   }
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    if (localStorage.getItem("mori_tools_auto_clean") !== "false") {
+      clearToolsTempCache();
+    }
+  }
+});
 
 setTimeout(refreshAllVideoThumbnails, 5000);
 
@@ -323,27 +387,35 @@ document.addEventListener(
     const activeNavItem = document.querySelector(".nav-item.active");
     if (!activeNavItem) return;
 
-    const currentPage = activeNavItem.getAttribute("data-page");
-    const currentIndex = pages.indexOf(currentPage);
+    const isGalleryOn = localStorage.getItem("mori_show_gallery") !== "false";
+    const isToolsOn = localStorage.getItem("mori_show_tools") !== "false";
+    const activePages = ["home"];
+    if (isGalleryOn) activePages.push("gallery");
+    if (isToolsOn) activePages.push("tools");
+    activePages.push("history", "settings");
 
-    if (diffX > 0 && currentIndex < pages.length - 1) {
-      switchPage(pages[currentIndex + 1]);
+    const currentPage = activeNavItem.getAttribute("data-page");
+    const currentIndex = activePages.indexOf(currentPage);
+
+    if (diffX > 0 && currentIndex < activePages.length - 1) {
+      switchPage(activePages[currentIndex + 1]);
     } else if (diffX < 0 && currentIndex > 0) {
-      switchPage(pages[currentIndex - 1]);
+      switchPage(activePages[currentIndex - 1]);
     }
   },
   { passive: true },
 );
 
-// Initial Auto-Download Check
+// Initial Auto-Paste & Auto-Download Check on App Open
 setTimeout(() => {
+  const autoPaste = localStorage.getItem("mori_auto_paste") !== "false";
   const autoDownload = localStorage.getItem("mori_auto_download") === "true";
-  if (autoDownload) {
+  if (autoPaste || autoDownload) {
     if (typeof handlePasteFromClipboard === "function") {
       handlePasteFromClipboard(true);
     }
   }
-}, 2000);
+}, 300);
 
 // Hardware Back Button Handler for Mobile
 let lastBackPressTime = 0;
@@ -353,6 +425,24 @@ if (
   typeof App.addListener === "function"
 ) {
   App.addListener("backButton", () => {
+    const fsPlayer = document.querySelector(
+      ".mori-player-container.mori-fullscreen",
+    );
+    if (fsPlayer && typeof fsPlayer._exitFullscreen === "function") {
+      fsPlayer._exitFullscreen();
+      return;
+    }
+
+    const galleryViewer = document.querySelector(".gallery-viewer");
+    if (galleryViewer) {
+      if (typeof galleryViewer._close === "function") {
+        galleryViewer._close();
+      } else {
+        galleryViewer.remove();
+      }
+      return;
+    }
+
     const openModal = document.querySelector(".modal-overlay:not(.hidden)");
     if (openModal) {
       openModal.classList.add("hidden");
@@ -372,6 +462,11 @@ if (
       }
       activeSubPage.classList.add("hidden");
       document.getElementById("settingsMainMenu")?.classList.remove("hidden");
+      return;
+    }
+
+    if (isInsideToolSubView()) {
+      closeCurrentToolSubView();
       return;
     }
 

@@ -10,6 +10,8 @@ import { translations } from "../../i18n/index.js";
 import { showConfirm } from "../modals.js";
 import { renderHistory } from "../../ui.js";
 import { onHistoryItemClick, onHistoryDeleteClick, safeSetHistory } from "../history.js";
+import { invalidateGalleryCache } from "../gallery.js";
+import { clearToolsTempCache } from "../tools/index.js";
 import {
   currentLang,
   pathVal,
@@ -17,7 +19,6 @@ import {
   musicPathVal,
   changeMusicPathBtn,
   okConfirmBtn,
-  autoClearToggle,
   clearCacheBtn,
   wipeDataBtn,
 } from "../core.js";
@@ -100,28 +101,7 @@ export async function updateStorageInfo() {
 
   try {
     let totalSize = 0;
-    const tauriInvoke =
-      window.__TAURI__?.core?.invoke ||
-      window.__TAURI_INTERNALS__?.invoke ||
-      window.__TAURI__?.invoke;
-
-    if (tauriInvoke) {
-      try {
-        const vSize = await tauriInvoke("tauri_get_folder_size", {
-          folder: customPath || "Download/Mori",
-        });
-        if (typeof vSize === "number") totalSize += vSize;
-
-        if (customMusicPath && customMusicPath !== customPath) {
-          const mSize = await tauriInvoke("tauri_get_folder_size", {
-            folder: customMusicPath,
-          });
-          if (typeof mSize === "number") totalSize += mSize;
-        }
-      } catch (err) {
-        console.warn("Tauri folder size error:", err);
-      }
-    } else if (Filesystem) {
+    if (Filesystem) {
       totalSize += await getFolderSize("", "CACHE");
       const vPath = customPath || "Download/Mori";
       const mPath = customMusicPath || "Music/Mori";
@@ -144,6 +124,7 @@ export async function updateStorageInfo() {
 }
 
 export async function clearCacheSilently() {
+  invalidateGalleryCache();
   if (!Filesystem) return;
   try {
     const history = JSON.parse(localStorage.getItem("mori_history") || "[]");
@@ -202,11 +183,6 @@ export async function clearCacheSilently() {
 export function initStorageSettings() {
   const isAndroid = window.Capacitor?.getPlatform?.() === "android";
   const isIos = window.Capacitor?.getPlatform?.() === "ios";
-  const isDesktop = Boolean(
-    window.__TAURI__?.core?.invoke ||
-    window.__TAURI_INTERNALS__?.invoke ||
-    window.__TAURI__?.invoke
-  );
 
   // 1. Initial display
   if (pathVal) pathVal.textContent = formatPathDisplay(customPath);
@@ -289,8 +265,6 @@ export function initStorageSettings() {
   const getVideoPresets = () => {
     if (isAndroid) {
       return ["Download/Mori", "Movies/Mori", "DCIM/Mori", "Download"];
-    } else if (isDesktop) {
-      return ["Movies/Mori", "Downloads/Mori", "Desktop/Mori"];
     }
     return ["Mori", "Videos"];
   };
@@ -298,8 +272,6 @@ export function initStorageSettings() {
   const getMusicPresets = () => {
     if (isAndroid) {
       return ["Download/Mori/Music", "Music/Mori", "Download/Mori"];
-    } else if (isDesktop) {
-      return ["Music/Mori", "Downloads/Mori"];
     }
     return ["Music", "Mori/Music"];
   };
@@ -308,7 +280,7 @@ export function initStorageSettings() {
   changePathBtn?.addEventListener("click", () => {
     const lang = translations[currentLang] || translations.en;
     const presets = getVideoPresets();
-    const canBrowse = isDesktop || isAndroid;
+    const canBrowse = isAndroid;
     const hasPerm = isAndroid && window.MoriMainBridge?.hasAllFilesPermission
       ? window.MoriMainBridge.hasAllFilesPermission()
       : true;
@@ -433,7 +405,7 @@ export function initStorageSettings() {
   changeMusicPathBtn?.addEventListener("click", () => {
     const lang = translations[currentLang] || translations.en;
     const presets = getMusicPresets();
-    const canBrowse = isDesktop || isAndroid;
+    const canBrowse = isAndroid;
     const hasPerm = isAndroid && window.MoriMainBridge?.hasAllFilesPermission
       ? window.MoriMainBridge.hasAllFilesPermission()
       : true;
@@ -554,31 +526,7 @@ export function initStorageSettings() {
     }
   });
 
-  // 5. Auto Clear Cache Toggle & Auto Trigger
-  const isAutoClear = localStorage.getItem("mori_auto_clear_cache") === "true";
-  if (autoClearToggle) {
-    autoClearToggle.checked = isAutoClear;
-    autoClearToggle.addEventListener("change", (e) => {
-      localStorage.setItem("mori_auto_clear_cache", e.target.checked);
-      const lang = translations[currentLang] || translations.en;
-      showToast(
-        e.target.checked
-          ? lang["toast-autoclear-cache-on"] || "Auto-clear cache enabled"
-          : lang["toast-autoclear-cache-off"] || "Auto-clear cache disabled",
-      );
-      if (e.target.checked) {
-        clearCacheSilently();
-      }
-    });
-  }
-
-  if (isAutoClear) {
-    setTimeout(() => {
-      clearCacheSilently();
-    }, 2000);
-  }
-
-  // 6. Manual Clear Cache Button
+  // 5. Manual Clear Cache Button
   clearCacheBtn?.addEventListener("click", () => {
     const lang = translations[currentLang] || translations.en;
     showConfirm(
@@ -608,6 +556,8 @@ export function initStorageSettings() {
               }
             } catch (_) {}
           }
+          await clearToolsTempCache();
+          invalidateGalleryCache();
           await updateStorageInfo();
           showToast(lang["label-cache-cleared"] || "Cache cleared");
         } catch (_) {
@@ -616,6 +566,23 @@ export function initStorageSettings() {
       },
     );
   });
+
+  // 6. Tools Auto-Clean Toggle
+  const toolsAutoCleanToggle = document.getElementById("toolsAutoCleanToggle");
+  if (toolsAutoCleanToggle) {
+    toolsAutoCleanToggle.checked =
+      localStorage.getItem("mori_tools_auto_clean") !== "false";
+    toolsAutoCleanToggle.addEventListener("change", (e) => {
+      const isEnabled = e.target.checked;
+      localStorage.setItem("mori_tools_auto_clean", isEnabled);
+      const lang = translations[currentLang] || translations.en;
+      showToast(
+        isEnabled
+          ? lang["toast-tools-autoclean-on"] || "Tools auto-clean enabled"
+          : lang["toast-tools-autoclean-off"] || "Tools auto-clean disabled",
+      );
+    });
+  }
 
   // 7. Wipe All Data Button
   wipeDataBtn?.addEventListener("click", () => {
@@ -651,6 +618,7 @@ export function initStorageSettings() {
               }
             } catch (_) {}
           }
+          invalidateGalleryCache();
           await updateStorageInfo();
           renderHistory(onHistoryItemClick, onHistoryDeleteClick);
           showToast(lang["label-data-wiped"] || "All data wiped");

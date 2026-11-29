@@ -7,6 +7,242 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.7.0] - 2026-11-29
+
+### Added
+
+- **Multi-Link Destination Resolver**: upgraded tool to universal Link Resolver supporting Safelinku (`sfl.gl`, `sfl.ink`), Move2Link (`move2link.co`, `move2link.com`), Boost.ink, and generic `.ink` shortlinks with instant direct extraction and client-side base64 decoding.
+- **Images to PDF & PDF to Images Tools**:
+  - Images to PDF (`img2pdf`): combine multiple images (JPG, PNG, WebP) into a single PDF with Fit and A4 presets via `pdf-lib`.
+  - PDF to Images (`pdf2img`): render PDF pages into high-resolution JPG or PNG images with 1.5x and 2.0x HD scale presets via `pdf.js`.
+- **Offline Video Compressor Tool**: client-side video compressor using Canvas 2D downscaling and MediaRecorder bitrate regulation (Low, Medium, High, and Custom presets) with zero WASM/FFmpeg dependencies and accurate MP4/WebM duration header patching (`patchMediaDuration`).
+- **Offline Video FPS Converter Tool**: hardware-accelerated video frame rate converter supporting 15, 24, 30, 60, and custom 1–120 FPS via canvas stream recording with Web Audio API pass-through.
+- **Copy Caption Button**: added `#copyCaptionBtn` to copy full raw captions and titles (including hashtags and emojis) directly to clipboard with visual checkmark feedback.
+- **Central Kurdish (ckb) Localization**: added Central Kurdish (کوردی / Sorani) translation across 680+ keys with full RTL (Right-to-Left) layout support (#34).
+
+### Fixed
+
+- Fixed TikTok Server 1 (TikTokIO) scraper endpoint migration to `/api-tik/html`.
+- Fixed Facebook SnapSave scraper download link parsing to properly extract direct video downloads.
+- Fixed YouTube Server 2 (ytmp3.gl) HTTP 403 authorization error by updating default API key.
+- Fixed language and settings dropdown height limit and off-screen viewport clipping (#33).
+
+---
+
+## [4.6.1] - 2026-11-21
+
+### Added
+
+- Direct camera roll save on iOS using native Photos framework (`saveToCameraRoll`) (#27).
+- Spanish (es) localization with full translation support (#30).
+- Simplified Chinese (zh) share link extraction code parser (#26).
+- Multilingual documentation: added Indonesian (`id`), Simplified Chinese (`zh-CN`), and Spanish (`es`) README and installation guides with language switchers.
+- Aligned all 9 locale dictionaries to 630 translation keys and added native Android Indonesian string resources (`values-in`).
+
+### Fixed
+
+- Fixed iOS automatic page zoom when tapping input or paste bar (#31).
+- Fixed Bilibili stream download failures and 403 access denied responses (#31).
+- Fixed History and Gallery memory usage and UI freezing with disk-cached thumbnails and paginated rendering.
+- Fixed playlist downloads and dynamic package version resolution in Mori CLI (`v1.2.2`).
+
+---
+
+## [4.6.0] - 2026-11-14
+
+### Added
+
+- **Built-in Offline & Online Tools Suite**:
+  - Live in-app browser media sniffer with dynamic network stream interception (`shouldInterceptRequest`) and ad/tracker filtering.
+  - Video-to-audio soundtrack extractor running 100% offline via Web Audio API (WAV/MP3 export with stereo/mono modes).
+  - Client-side image converter and scaler supporting WebP, JPG, and PNG with quality presets.
+  - Client-side PDF document compressor with three compression presets.
+  - Multi-platform username availability checker querying 20+ social platforms simultaneously.
+  - Anime scene reverse search via screenshot powered by trace.moe.
+  - TikTok public profile lookup with follower counts, total likes, and bio details.
+  - Shortlink resolver for supported gateway domains.
+- **In-App APK Updater & Direct GitHub Installs**:
+  - In-app update flow detecting new releases, displaying localized changelog popups in 9 languages, and downloading APKs with in-app progress ring and package installer handoff.
+  - Added dedicated iOS update routing to directly download `.ipa` releases or open GitHub Release page.
+- **Custom Filename Templates & Persistent Sequential Counters (#21)**:
+  - Custom filename patterns (`{platform}`, `{date}`, `{time}`, `{quality}`, `{num}`, `{title}`) with monotonic sequential numbering per platform.
+- **Real-Time Download Progress Tracking (#22)**:
+  - Byte-level stream tracking, transfer speed, connection stall detection, and storage write status.
+- **YouTube Server 2 Migration**:
+  - Migrated YouTube Server 2 to `ytmp3.gl` (`api.ytmp3.gl`).
+
+### Fixed
+
+- **Bilibili Multi-Part Parameter Preservation (#23)**:
+  - Preserved `?p=` episode parameter when sanitizing Bilibili URLs so multi-part video links aren't deduped into part 1 during batch downloads.
+- **Concurrent Downloads & Share History (#24)**:
+  - Fixed Android foreground service and wake-lock terminating prematurely when multiple downloads run concurrently.
+  - Aligned ShareActivity history truncation with user-configured `mori_history_limit` so favorited items are preserved.
+  - Fixed missing `pauseAllMedia` import throwing ReferenceError when app enters background.
+  - Automatically purged stale OTA patches on newer app versions.
+- **Preview Modal Missing File Status**:
+  - Fixed false `(File missing)` status on audio and music cards by mapping audio MIME types dynamically, rendering proper music placeholders, and detecting media readiness via HTML5 audio events.
+- **Upstream Security (#25)**:
+  - Upgraded `proxy-addr` to 2.0.8 resolving CVE vulnerability.
+
+---
+
+## [4.5.2] - 2026-11-06
+
+### Added
+
+- **Batch Media Format Setting**:
+  - Added user preference under Settings -> Behavior Settings (`mori_batch_format`) to select default media format during batch downloads: "Video (Best Available)" or "Audio Only (MP3)".
+  - Full localization support across all 9 supported languages (English, Indonesian, Japanese, Chinese, Korean, Russian, Tagalog, Arabic, Hindi).
+- **Pure Audio Batch Handling**:
+  - Added dedicated audio post handling in batch downloader for pure audio sources (Spotify, Apple Music, Bandcamp) so songs download directly without entering photo carousel or PDF merge logic.
+- **Batch YouTube Shorts Normalization**:
+  - Added silent Shorts canonicalization in `batchManager.js` (`analyzeUrlSilent`) so queued Shorts links resolve reliably without manual format changes.
+
+### Fixed
+
+- **YouTube Shorts Download (#20)**:
+  - Canonicalized YouTube Shorts URLs (`/shorts/VIDEO_ID`) to standard watch links (`https://www.youtube.com/watch?v=VIDEO_ID`) in `cleanUrl`, download module, scrapers, and CLI engine.
+  - Canonicalized target YouTube video URLs in `src-scrapers/youtube.js` ensuring downstream converter engines (`convert1s.com`) receive standard watch links.
+  - Added dynamic `.shop/` domain support to YouTube headers in `headers.js`.
+- **Core Scraper Backend Repairs**:
+  - **Instagram**: Migrated to FastDL backend with automated token and expiry extraction (`k_exp`, `k_token`), added direct embed fallback (`/embed/captioned/`), and integrated InDown token caching.
+  - **Spotify**: Fixed session cookie loss across Spotimate endpoints (`/en1`, `/api/userverify`, `/action`), replaced fragile regex parsing with DOMParser, and enabled instant direct MP3 link resolution for single tracks.
+  - **Bilibili**: Added shortlink redirect resolver for `b23.tv` and `bili.im`, added support for `bilibili.tv` international aid/OGV anime endpoints, and added OpenGraph metadata fallback.
+  - **Bandcamp**: Full scraper rewrite using `bandcampdownloader.app` with dynamic CSRF token extraction and complete multi-track album support with 320kbps MP3 streams.
+  - **Pixiv**: Added `meta-preload-data` fallback for login-walled/R-18 artworks, added Ugoira MP4 conversion, and added `pixiv.re` reverse-proxy fallback for artwork thumbnails and multi-page galleries.
+  - **Threads**: Fixed empty `Cookie: ""` header bug wiping request cookies during media extraction, added guarded `/t/` shortlink redirect resolver, and expanded media selectors.
+- **UI & Web Browser Downloads**:
+  - Added Pixiv referer header in `result.js` to avoid 403 Forbidden errors when loading artwork preview thumbnails.
+  - Added blob-to-objectURL download flow in `nativeDownload.js` when native Capacitor bridge is absent in standard web browsers.
+
+### Changed & Removed
+
+- **Desktop Tauri GUI Retirement & Mori CLI Consolidation**:
+  - Retired standalone desktop GUI builds (`.dmg`, `.exe`, `.msi`) previously built with Tauri in favor of the universal standalone **Mori CLI** (`@coflyn/mori` / `npx @coflyn/mori`).
+  - Removed `src-tauri/` desktop Rust engine, `@tauri-apps/cli` dependencies, and desktop CI build workflows.
+  - Cleaned up obsolete Tauri runtime invocations (`tauriInvoke`, `tauriConvertFileSrc`, `tauri_http_request`) across web, player, and gallery modules.
+  - Replaced legacy desktop download cards on the landing page with the official Mori CLI runner.
+
+---
+
+## [4.5.1] - 2026-10-19
+
+### Added
+
+- **Automatic System Language Detection (`i18n`)**:
+  - Automatically detect device and browser language on first launch via `navigator.languages` / `navigator.language` and map to 9 supported locales: Simplified Chinese (`zh`), Indonesian (`id`), Japanese (`ja`), Korean (`ko`), Arabic (`ar`), Russian (`ru`), Tagalog (`tl`), Hindi (`hi`), and English (`en`) fallback (#17).
+  - Synchronize initial detected language directly to Settings dropdown, active UI texts, and native Android `SharedPreferences`.
+  - Added native `Locale.getDefault()` fallback detection in `ShareActivity.java` for Android Share Sheet.
+- **Gallery Tab Visibility Toggle**:
+  - Added option to toggle "Show Gallery Tab" under Settings -> Look & Feel (`mori_show_gallery`).
+  - Hides Gallery from bottom navigation and completely bypasses background disk scanning to save RAM and battery on lower-end devices.
+  - Prevents swipe navigation and routing into gallery view when disabled.
+- **TikTok `tt.site` Shortlink Recognition**:
+  - Added recognition and handling for TikTok `tt.site` shortlink domains across URL cleaners, download managers, batch downloader, and Android share handler.
+- **Full Multilingual Localization for Gallery**:
+  - Added localized strings for gallery filter chips, sort options, and action toasts across all 9 supported languages.
+
+### Changed & Optimized
+
+- **Gallery Rendering & Scrolling Performance**:
+  - Implemented progressive batch rendering (24 items per batch) with `IntersectionObserver` sentinel for smooth infinite scrolling on large media libraries.
+  - Replaced linear history lookups with $O(1)$ `Map` indexing, prioritizing cached history thumbnails before requesting native video frame decodes.
+  - Added CSS `content-visibility: auto` to prevent rendering offscreen media cards.
+- **Startup & Bundle Optimization**:
+  - Converted `pdf-lib` and `pdf.js` to on-demand lazy loading, eliminating heavy synchronous script tags from `index.html` to speed up cold startup.
+  - Enabled R8 full minification and resource shrinking in Android `build.gradle` with tuned ProGuard rules for a leaner APK footprint.
+  - Configured Tauri release profile in `Cargo.toml` (`opt-level = "z"`, LTO, symbol stripping, `codegen-units = 1`) to reduce desktop binary sizes and optimize runtime performance.
+- **Asset Updates**:
+  - Converted all screenshot previews to high-resolution WebP and added Mori CLI mockup to documentation.
+
+## [4.5.0] - 2026-10-15
+
+### Added
+
+- **Local Media Gallery Module (`gallery.js`)**:
+  - Scans downloaded media across Mori directories (`Download/Mori`, `Music/Mori`, `Pictures/Mori`, `Documents/Mori`).
+  - Categorizes media into Video (MP4, MKV, MOV, WebM), Audio (MP3, M4A, AAC, Opus, FLAC, WAV), Image (JPG, PNG, WebP, GIF), and PDF documents with filter chips and real-time item counts.
+  - Sorting engine supporting Newest, Oldest, Name A-Z, Largest, and Smallest with persistent preference storage (`mori_gallery_sort`).
+  - Dedicated Gallery tab on bottom navigation bar with responsive grid layout and custom glassmorphic sort dropdown.
+- **In-App Native PDF Viewer**:
+  - Bundled offline `pdfjs-dist@3.11.174` legacy UMD build (`public/js/vendor/`), enabling direct high-DPI (2x DPR) canvas rendering inside the gallery modal.
+  - Viewport lazy rendering via `IntersectionObserver` with automatic memory cleanup and canvas context destruction on viewer close.
+  - Dynamic page 1 cover extraction (`generatePdfCoverThumbnail`) generating 640px JPEG previews for PDF documents lacking history records.
+  - Page count subtitle (`X pages · Size`), external app opener button (`openFileExternal`), and graceful fallback to external opener card on load errors.
+- **High-Resolution 640px Thumbnails**:
+  - Upgraded Android native frame extraction (`MainActivity.java`), web canvas generator, and PDF cover generator to 640px max dimension and 85% JPEG quality.
+  - Replaced heavy video elements in the grid with lightweight `<img>` architecture backed by a sequential processing queue (`enqueueThumbTask`) to prevent hardware decoder exhaustion.
+  - Added cache versioning (`GALLERY_THUMB_VER = "6"`) in `localStorage` (`mori_gallery_thumbs`) to purge legacy low-res cached thumbnails.
+- **Audio Gallery Cover Previews & Grid Thumbnails**:
+  - History-style audio presentation in Gallery viewer with album artwork (`getThumbFromHistory`), track title, and native HTML5 controls with local Tauri binary reading (`tauri_read_file_bytes`) and Capacitor fallback.
+  - Display album artwork directly on audio cards in the Gallery grid, complete with hover play badge.
+- **Gallery Favorites Priority**:
+  - Cross-references items against `mori_history` records; favorited media automatically floats to the top of the grid with a red heart badge (`.gallery-fav-badge`) and card border accent (`.is-favorite`).
+  - Instant synchronization via `mori_favorite_toggled` and `mori_history_updated` listeners across tabs without requiring app restarts.
+- **In-App Cross-Platform File Deletion**:
+  - Delete files via card trash button, card long-press (550ms with haptic feedback), or viewer modal header.
+  - Native file deletion on Android (`MediaScannerConnection` index purge), Desktop Tauri (`tauri_delete_file`), and Capacitor `Filesystem` fallback.
+- **Player Unmute & Dedicated Volume Control**:
+  - Added dedicated volume/mute toggle (`.volume-toggle`) in player control bar, accessible in both preview and fullscreen modes.
+  - Added floating frosted-glass "Tap to unmute" badge (`.mori-player-unmute-badge`) that appears when browser/WebKit autoplay policies restrict unmuted playback.
+  - Decoupled fullscreen button (`.fs-toggle`) into an independent toggle with enter/exit icons and Escape/back key handling.
+- **Desktop Tauri Backend Commands**:
+  - Implemented `tauri_list_dir` in `src-tauri/src/lib.rs` for recursive directory scanning with file metadata (`name`, `path`, `size`, `modified`).
+  - Implemented `tauri_delete_file` for native desktop filesystem file deletion.
+- **Instant Auto-Paste & Native Paste Detection**:
+  - Reduced cold start and app resume paste delay to 300ms for instant clipboard link detection.
+  - Added native `paste` event listener on URL input: pasting via keyboard (Ctrl+V / Cmd+V) or mobile context menu immediately triggers analysis when auto-analyze is enabled.
+- **Privacy & Security Integration**:
+  - Integrated Gallery page with Mori Privacy Lock system, requiring PIN or biometric authentication if enabled.
+  - Auto-locks gallery on app pause/minimize via session state tracking.
+
+### Changed
+
+- **Gallery Sorting & DOM Reordering**: Implemented Map-based DOM card reuse (`cardCache`) in `gallery.js` to preserve existing DOM nodes during sort and filter switches, eliminating video frame decoding and image flicker.
+- **Settings Health Audit & Cleanup**: Purged orphaned `autoClearToggle` and `autoClearHistoryToggle` references in `storage.js`, `behavior.js`, and `core.js` in favor of day-based retention select menus, preventing accidental cache purges on launch.
+- **Multilingual Localization**: Added full Gallery translation strings across all 9 supported locales (`en`, `id`, `ar`, `hi`, `ja`, `ko`, `ru`, `tl`, `zh`).
+
+### Fixed
+
+- **Scan Concurrency & Duplicate Files**: Replaced boolean lock with `activeScanPromise` request deduplication in `gallery.js`, and stripped directory namespace prefixes on Android to prevent duplicate cards from overlapping storage paths.
+- **Video Aspect Ratio & Zoom in Viewer**: Fixed portrait (9:16) videos appearing cropped in gallery viewer modal by enforcing `object-fit: contain` and responsive bounds.
+- **Auto-Loop Stalls on Local Media**: Synchronized HTML `loop` attribute alongside IDL property in `player.js` and added `ended` event fallback (`video.currentTime = 0; video.play()`) to prevent loop stalls on local Android WebView media.
+- **Error & Exception Auto-Clear**: Integrated `autoClearInputBox()` into scrape error branches and catch blocks in `download.js` to ensure broken URLs clear automatically when auto-clear is enabled.
+- **Share Overlay Download Auto-Sync**: Added `mori_app_resumed` listener in `gallery.js` and dispatched `mori_download_ended` upon merging ShareActivity history, allowing media saved via the Share Overlay to appear in Gallery immediately.
+
+---
+
+## [4.4.0] - 2026-10-01
+
+### Added
+
+- **Custom Fullscreen Video Player**: Replaced native WebView fullscreen with a custom cross-platform in-app player featuring header title display with overflow truncation, dual-function mute/fullscreen toggle, 60fps smooth scrubbing on progress seek, DOM portal reparenting to escape clipping containers, and Android hardware back button / Desktop `Escape` key listeners.
+- **Batch Photo Download & PDF Export**: Concurrently download all photos in carousels and slideshows (Instagram, TikTok, Pixiv, Douyin, RedNote) or compile them into a formatted PDF document with live download bubble tracking.
+- **Reddit & TeraBox Platform Support**: Expanded supported platforms to 16 with RapidSave Reddit extraction (video with audio, tracks, photos) and Sechno TeraBox folder and file extraction with streaming.
+- **Persistent Monochrome Floating Download Bubble**: Expandable bottom-left dropup manager tracking up to 5 concurrent downloads with live progress rings, individual cancel actions, and auto-dismissal on completion.
+- **Concurrent Download Pool**: Full concurrent download pool (up to 5 concurrent for photos/files, up to 3 for audio/video playlists) with safe rate-limit pacing.
+
+### Changed
+
+- **Scraper Engine Architecture**: Removed binary encryption and obfuscation overhead in favor of plain bundled JavaScript (`bundle.js`) compiled via esbuild, while preserving OTA hot-patching.
+- **Spotify Engine Provider**: Migrated Server 2 (SoundLoaders) to the active `spotimate.app` backend with multipart token authentication and automatic fallback to SpotiDown.
+- **Legacy Toast Purge**: Removed obsolete floating progress toast DOM elements and CSS in favor of the new download bubble manager.
+
+### Fixed
+
+- **Threads Downloader**: Resolved payload serialization mismatch on Android native bridges, added `Origin` headers, and preserved direct `acxcdn.com` streaming to prevent Instagram 403 Forbidden errors.
+- **YTMP3 Downloader**: Separated format conversions into sequential calls to avoid single-use signature expiration, added cache-busting queries, and handled conversion redirect loops.
+- **Bandcamp Downloader**: Migrated to dynamic `/get/token` API and standard multipart form submissions.
+- **Multi-Photo Overwrite Collision**: Appended slide index (`_${photoIdx}`) to filenames and unique temp file names (`.tmp`) to prevent file overwrite collisions during 1-by-1 downloads.
+- **History Multi-Photo Previews**: Fixed duplicate slide preview in History modal where Image 1 was mistakenly repeated across all slide previews.
+- **History Card Thumbnails**: Fixed broken thumbnail icons on History cards for downloaded multi-photo sets via Capacitor URI mapping.
+- **Offline History Playback**: Enforced strictly offline media playback, suppressing remote network fallback and remote poster requests when viewing downloaded items.
+- **False Missing File Status**: Guarded `showMissingStatus()` in result modals to prevent false missing warnings on un-downloaded items.
+- **Nested Directory Prefix**: Resolved duplicate directory prefixes (`Download/Download/Mori` -> `Download/Mori`) in PDF export and temp file cleanup.
+
+---
+
 ## [4.3.3] - 2026-09-20
 
 ### Added
