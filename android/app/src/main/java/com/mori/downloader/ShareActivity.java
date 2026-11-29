@@ -197,7 +197,7 @@ public class ShareActivity extends AppCompatActivity {
         String theme = prefs.getString("mori_theme", "dark");
         String font = prefs.getString("mori_font", "display");
         String preferServer = prefs.getString("mori_prefer_server", "ask");
-        String downloadPath = prefs.getString("mori_download_path", "Mori");
+        String downloadPath = prefs.getString("mori_download_path", "Kruzen");
         String autoFolder = prefs.getString("mori_auto_folder", "true");
         String filenameTemplate = prefs.getString("mori_filename", "title");
         String filenameCustom = prefs.getString("mori_filename_custom", "");
@@ -423,7 +423,7 @@ public class ShareActivity extends AppCompatActivity {
          *
          * @param url         Direct media URL
          * @param filename    Target filename (will be sanitized)
-         * @param folder      Subfolder under Downloads/ (e.g. "Mori/TikTok")
+         * @param folder      Subfolder under Downloads/ (e.g. "Kruzen/TikTok")
          * @param headersJson Extra headers JSON or empty string
          * @param title       Title shown in completion notification
          */
@@ -474,7 +474,7 @@ public class ShareActivity extends AppCompatActivity {
                         return;
                     }
 
-                    // Resolve custom target directory across storage (e.g. Movies/Mori, Music/Mori, Download/Mori, or custom)
+                    // Resolve custom target directory across storage (e.g. Movies/Kruzen, Music/Kruzen, Download/Kruzen, or custom)
                     boolean hasAllFiles = true;
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         hasAllFiles = Environment.isExternalStorageManager();
@@ -489,15 +489,15 @@ public class ShareActivity extends AppCompatActivity {
                             targetDir = new File(Environment.getExternalStorageDirectory(), trimmed);
                         }
                     } else {
-                        String sub = "Mori";
+                        String sub = "Kruzen";
                         if (folder != null && folder.trim().toLowerCase().startsWith("download/")) {
                             sub = folder.trim().substring(9).trim();
                         }
-                        targetDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), sub.isEmpty() ? "Mori" : sub);
+                        targetDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), sub.isEmpty() ? "Kruzen" : sub);
                     }
                     if (!targetDir.exists()) {
                         if (!targetDir.mkdirs()) {
-                            targetDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mori");
+                            targetDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Kruzen");
                             targetDir.mkdirs();
                         }
                     }
@@ -761,12 +761,12 @@ public class ShareActivity extends AppCompatActivity {
     }
     
     private String sanitize(String name) {
-        if (name == null) return "Mori_Media";
+        if (name == null) return "Kruzen_Media";
         String clean = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         // Remove leading dots to prevent creating Android hidden files (.filename)
         while (clean.startsWith(".")) {
             clean = clean.substring(1).trim();
         }
-        return clean.isEmpty() ? "Mori_Media" : clean;
+        return clean.isEmpty() ? "Kruzen_Media" : clean;
     }
 }

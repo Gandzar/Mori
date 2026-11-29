@@ -454,7 +454,7 @@ downloadBtn.addEventListener("click", async () => {
                             .trim()
                             .substring(0, 60) || "Mori_Batch_Album";
                         const pdfFileName = `${sanitizedTitle}.pdf`;
-                        let savedPdfPath = `Download/Mori/${pdfFileName}`;
+                        let savedPdfPath = `Download/Kruzen/${pdfFileName}`;
                         let pdfDir = "EXTERNAL_STORAGE";
                         if (
                           window.Capacitor?.isNativePlatform?.() &&

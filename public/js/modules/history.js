@@ -65,7 +65,7 @@ export function sanitizeHistoryStorage() {
       }
     }
   } catch (e) {
-    console.warn("[Mori History] sanitizeHistoryStorage failed:", e);
+    console.warn("[Kruzen History] sanitizeHistoryStorage failed:", e);
   }
 }
 sanitizeHistoryStorage();
@@ -126,7 +126,7 @@ export function safeSetHistory(history) {
     return true;
   } catch (quotaErr) {
     console.warn(
-      "[Mori History] LocalStorage quota exceeded, initiating progressive cleanup...",
+      "[Kruzen History] LocalStorage quota exceeded, initiating progressive cleanup...",
       quotaErr,
     );
 
@@ -164,7 +164,7 @@ export function safeSetHistory(history) {
       return true;
     } catch (e2) {
       console.warn(
-        "[Mori History] Tier 2 cleanup: stripping all data URLs and compacting...",
+        "[Kruzen History] Tier 2 cleanup: stripping all data URLs and compacting...",
         e2,
       );
       try {
@@ -206,7 +206,7 @@ export function safeSetHistory(history) {
         return true;
       } catch (e3) {
         console.error(
-          "[Mori History] Tier 3 cleanup: preserving favorites only...",
+          "[Kruzen History] Tier 3 cleanup: preserving favorites only...",
           e3,
         );
         try {

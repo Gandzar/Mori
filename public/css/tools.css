@@ -1,4 +1,4 @@
-/* tools.css — Mori Tools Section & Subviews (Strictly Monochrome & Cream) */
+/* tools.css — Kruzen Tools Section & Subviews (Strictly Monochrome & Cream) */
 
 #toolsPage {
   padding-bottom: 8px;
@@ -163,7 +163,7 @@
   color: var(--text-secondary);
 }
 
-/* Tool Input Section (matches Mori Home Input identically) */
+/* Tool Input Section (matches Kruzen Home Input identically) */
 .tool-input-section {
   display: flex;
   flex-direction: column;
